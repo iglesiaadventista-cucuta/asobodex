@@ -589,6 +589,7 @@ body.sin-fondo #toast,body.sin-fondo .ad-tip{background:var(--navy2);backdrop-fi
               <div class="fg"><label>Cantidad</label><input type="number" class="fc" id="rCant" placeholder="0" min="1"></div>
               <div class="fg"><label>Stock mínimo alerta</label><input type="number" class="fc" id="rMin" placeholder="10" min="0"></div>
             </div>
+            <div class="cj" id="cj_rCant"></div>
             <div class="fg"><label>Departamento destino</label>
               <select class="fc" id="rDept"><option value="">Seleccionar...</option><option value="Mayordomía">Mayordomía</option>
 <option value="Evangelismo">Evangelismo</option>
@@ -1529,6 +1530,7 @@ body.sin-fondo #toast,body.sin-fondo .ad-tip{background:var(--navy2);backdrop-fi
     <div style="font-size:12px;color:var(--t2);margin-top:4px">Stock actual: <strong style="color:var(--teal)" id="asActual">0</strong> und</div>
   </div>
   <div class="fg"><label>Cantidad a agregar</label><input type="number" class="fc" id="asCant" min="1" placeholder="¿Cuántas unidades llegaron?"></div>
+  <div class="cj" id="cj_asCant"></div>
   <div class="fg"><label>Responsable</label><input type="text" class="fc" id="asResp" placeholder="¿Quién registra el ingreso?"></div>
   <div class="fg"><label>Precio de compra por unidad (opcional)</label><input type="number" class="fc" id="asPrecio" min="0" step="0.01" placeholder="$0"></div>
   <div style="font-size:11px;color:var(--t2);margin:-8px 0 12px" id="asPrecioHint">Actualiza el valor de este material en Indicadores de Bodega — déjalo en blanco para no cambiarlo.</div>
@@ -3542,6 +3544,7 @@ async function registrarMaterial() {
       ['rNom','rCant','rMin','rPrecio','rFoto','rNota'].forEach(function(x){ document.getElementById(x).value=''; });
       document.getElementById('rFotoPreview').innerHTML='';
       document.getElementById('rFormMat').value='';
+      reiniciarCajas('rCant');
       document.getElementById('rDept').value='';
     } else {
       toast('Sin conexion a Firebase','err');
@@ -7312,6 +7315,96 @@ async function registrarDespacho() {
 }
 
 // Agregar stock desde inventario
+// ── CALCULADORA DE CAJAS ─────────────────────────────────────────────────────
+// Cuando llega mercancía en varias cajas: se escribe lo que trae cada caja, se ve la suma en vivo y el
+// total pasa solo al campo de cantidad (sirve al agregar stock y al registrar un material nuevo).
+var _cajas = {};
+function _cjEstilo() {
+  if(document.getElementById('cjStyle')) return;
+  var st = document.createElement('style'); st.id = 'cjStyle';
+  st.textContent =
+    '.cj{margin:-4px 0 12px}' +
+    '.cj-panel{border:1px dashed var(--bd);border-radius:10px;padding:10px 12px;margin-top:8px;background:var(--navy3)}' +
+    '.cj-ayuda{font-size:12px;color:var(--t2);margin-bottom:8px;line-height:1.5}' +
+    '.cj-fila{display:flex;gap:6px;align-items:center;flex-wrap:wrap}' +
+    '.cj-fila .fc{flex:1 1 130px;min-width:0}' +
+    '.cj-fila .cj-c{flex:0 0 64px}' +
+    '.cj-x{font-size:12px;color:var(--t2)}' +
+    '.cj-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;max-height:124px;overflow:auto}' +
+    '.cj-chip{display:inline-flex;align-items:center;gap:6px;background:var(--teal-light);color:var(--teal);border-radius:14px;padding:3px 6px 3px 10px;font-size:12px}' +
+    '.cj-chip b{color:var(--t1)}' +
+    '.cj-chip button{border:none;background:none;color:var(--red);cursor:pointer;font-size:12px;padding:0 3px;font-weight:700}' +
+    '.cj-total{margin-top:10px;font-size:13px;font-weight:700;color:var(--teal);display:flex;gap:10px;align-items:center;flex-wrap:wrap}';
+  document.head.appendChild(st);
+}
+function montarCajas(campo) {
+  var cont = document.getElementById('cj_' + campo), inp = document.getElementById(campo);
+  if(!cont || !inp || cont._ok) return;
+  cont._ok = true;
+  _cjEstilo();
+  _cajas[campo] = [];
+  cont.innerHTML =
+    '<button type="button" class="btn bsm" data-abrir>🧮 Contar por cajas</button>' +
+    '<div class="cj-panel" style="display:none">' +
+      '<div class="cj-ayuda">Escribe cuántas unidades trae <b>cada caja</b> y toca «Agregar». Si son varias cajas iguales, pon cuántas en el cuadro pequeño. El total pasa solo a la cantidad.</div>' +
+      '<div class="cj-fila">' +
+        '<input type="number" inputmode="numeric" min="1" class="fc" data-n placeholder="Unidades por caja">' +
+        '<input type="number" inputmode="numeric" min="1" class="fc cj-c" data-c value="1" aria-label="Cuántas cajas iguales" title="Cuántas cajas iguales">' +
+        '<span class="cj-x">caja(s)</span>' +
+        '<button type="button" class="btn bgrn bsm" data-add>＋ Agregar</button>' +
+      '</div>' +
+      '<div class="cj-chips" data-chips></div>' +
+      '<div class="cj-total" data-total></div>' +
+    '</div>';
+  var panel = cont.querySelector('.cj-panel'), n = cont.querySelector('[data-n]'), c = cont.querySelector('[data-c]');
+  cont.querySelector('[data-abrir]').addEventListener('click', function() {
+    var abierto = panel.style.display !== 'none';
+    panel.style.display = abierto ? 'none' : 'block';
+    if(!abierto) n.focus();
+  });
+  function agregar() {
+    var u = parseInt(n.value, 10), k = parseInt(c.value, 10) || 1;
+    if(!u || u < 1) { toast('Escribe cuántas unidades trae la caja', 'warn'); n.focus(); return; }
+    k = Math.min(Math.max(k, 1), 200);
+    for(var i = 0; i < k; i++) _cajas[campo].push(u);
+    n.value = ''; c.value = 1; n.focus();
+    _cjDibujar(campo, true);
+  }
+  cont.querySelector('[data-add]').addEventListener('click', agregar);
+  [n, c].forEach(function(el) { el.addEventListener('keydown', function(e) { if(e.key === 'Enter') { e.preventDefault(); agregar(); } }); });
+  // Si la persona escribe la cantidad a mano, se suelta la cuenta de cajas (manda lo que escribió)
+  inp.addEventListener('input', function(e) { if(e.isTrusted && _cajas[campo].length) { _cajas[campo] = []; _cjDibujar(campo, false); } });
+  _cjDibujar(campo, false);
+}
+function _cjDibujar(campo, pasarTotal) {
+  var cont = document.getElementById('cj_' + campo), inp = document.getElementById(campo);
+  if(!cont || !cont._ok) return;
+  var lista = _cajas[campo] || [], total = lista.reduce(function(a, b) { return a + b; }, 0);
+  var chips = cont.querySelector('[data-chips]');
+  chips.innerHTML = lista.map(function(u, i) {
+    return '<span class="cj-chip">Caja ' + (i + 1) + ': <b>' + u + '</b><button type="button" data-q="' + i + '" aria-label="Quitar caja ' + (i + 1) + '">✕</button></span>';
+  }).join('');
+  Array.prototype.forEach.call(chips.querySelectorAll('[data-q]'), function(b) {
+    b.addEventListener('click', function() { _cajas[campo].splice(parseInt(b.getAttribute('data-q'), 10), 1); _cjDibujar(campo, true); });
+  });
+  var tot = cont.querySelector('[data-total]');
+  tot.innerHTML = lista.length
+    ? '<span>📦 ' + lista.length + ' caja' + (lista.length === 1 ? '' : 's') + ' · Total: <span style="font-size:15px">' + total.toLocaleString('es-CO') + '</span> unidades</span><button type="button" class="btn bsm" data-limpiar>Limpiar</button>'
+    : '';
+  var lb = tot.querySelector('[data-limpiar]');
+  if(lb) lb.addEventListener('click', function() { _cajas[campo] = []; _cjDibujar(campo, true); });
+  if(pasarTotal && inp) { inp.value = total || ''; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+}
+function reiniciarCajas(campo) {
+  var cont = document.getElementById('cj_' + campo);
+  if(!cont || !cont._ok) return;
+  _cajas[campo] = [];
+  var panel = cont.querySelector('.cj-panel'); if(panel) panel.style.display = 'none';
+  _cjDibujar(campo, false);
+}
+function _montarTodasLasCajas() { montarCajas('rCant'); montarCajas('asCant'); }
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _montarTodasLasCajas); else _montarTodasLasCajas();
+
 function openAddStockBtn(btn) {
   var id = btn.getAttribute('data-id');
   var item = STATE.items.find(function(i){ return i.id===id; });
@@ -7320,6 +7413,7 @@ function openAddStockBtn(btn) {
   document.getElementById('asNombre').textContent = item.nombre;
   document.getElementById('asActual').textContent = item.cantidad;
   document.getElementById('asCant').value = '';
+  reiniciarCajas('asCant');
   document.getElementById('asResp').value = STATE.user ? STATE.user.nombre : '';
   document.getElementById('asPrecio').value = '';
   document.getElementById('asPrecioHint').textContent = item.precio > 0
