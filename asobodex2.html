@@ -3349,6 +3349,20 @@ async function enviarConGuia(btn) {
 }
 
 
+// Observación de un movimiento. En los envíos ocasionales se guarda en 'descripcion' y también dentro de 'nota'
+// (junto con el enlace de la guía); los registros más viejos solo la traen dentro de 'nota', por eso se rescata de ahí.
+function obsMov(x) {
+  if(x.descripcion) return String(x.descripcion).trim();
+  if(x.tipo === 'envio_ocasional' && x.nota) {
+    var t = String(x.nota).replace(/^Envío ocasional — guía:\s*/, '');
+    if(x.guiaUrl) t = t.split(x.guiaUrl).join('');
+    t = t.replace(/\s*—?\s*material no está en inventario, no se descontó stock\s*$/, '').replace(/^\s*—\s*/, '').trim();
+    return t;
+  }
+  return '';
+}
+function movFueraDeInventario(x) { return x.tipo === 'envio_ocasional' && /material no está en inventario/.test(x.nota || ''); }
+
 function renderHist() {
   const q=(document.getElementById('fHBuscar')?.value||'').trim();
   renderCalHist();
@@ -3363,7 +3377,7 @@ function renderHist() {
     return '<tr>'+
       '<td style="font-size:11px;color:var(--t2);white-space:nowrap">'+fmtD(x.fecha)+'</td>'+
       '<td><span class="b '+bc+'">'+tl+'</span></td>'+
-      '<td style="font-weight:600">'+x.material+'</td>'+
+      '<td style="font-weight:600">'+x.material+(obsMov(x)?'<div style="font-size:11px;font-weight:500;color:var(--t2);margin-top:3px;white-space:normal;max-width:300px">📝 '+escLib(obsMov(x))+'</div>':'')+(movFueraDeInventario(x)?'<div style="font-size:10px;font-weight:600;color:var(--amber);margin-top:2px">fuera de inventario</div>':'')+'</td>'+
       '<td style="color:'+cl+';font-weight:700;font-family:monospace">'+sg+x.cantidad+'</td>'+
       '<td>'+(x.departamento?dBadge(x.departamento):'<span style="color:var(--t3)">—</span>')+'</td>'+
       '<td style="color:var(--t2)">'+(x.responsable||'')+'</td>'+
@@ -8193,11 +8207,11 @@ function exportarExcel() {
   var movs = filtrarMovimientosHistorial();
   if(!movs.length){ toast('Sin datos para exportar','warn'); return; }
 
-  var csv = 'Fecha,Tipo,Material,Cantidad,Departamento,Entregado por,Recibido por\n';
+  var csv = 'Fecha,Tipo,Material,Cantidad,Departamento,Entregado por,Recibido por,Observación\n';
   movs.forEach(function(m){
     var fecha = m.fecha ? new Date(m.fecha).toLocaleString('es-CO') : '';
     var tipoTxt = (m.tipo==='despacho' && m.origenPedido) ? 'pedido a pastor' : (m.tipo||'');
-    csv += '"'+fecha+'","'+tipoTxt+'","'+(m.material||'')+'",'+(m.cantidad||0)+',"'+(m.departamento||'')+'","'+(m.responsable||'')+'","'+(m.recibe||'')+'"\n';
+    csv += '"'+fecha+'","'+tipoTxt+'","'+(m.material||'')+'",'+(m.cantidad||0)+',"'+(m.departamento||'')+'","'+(m.responsable||'')+'","'+(m.recibe||'')+'","'+obsMov(m).replace(/"/g,'""')+'"\n';
   });
 
   var blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
@@ -8222,7 +8236,7 @@ function exportarPDF() {
     '.ing{color:#2ecc71;font-weight:bold}.des{color:#e74c3c;font-weight:bold}.dis{color:#c9a227;font-weight:bold}</style></head><body>' +
     '<h1>AsoBodex — Historial de Movimientos</h1>' +
     '<p style="color:#666;margin-bottom:14px">Generado: '+new Date().toLocaleString('es-CO')+' · '+movs.length+' registros</p>' +
-    '<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Material</th><th>Cant.</th><th>Departamento</th><th>Entregado por</th><th>Recibido por</th></tr></thead><tbody>';
+    '<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Material</th><th>Cant.</th><th>Departamento</th><th>Entregado por</th><th>Recibido por</th><th>Observación</th></tr></thead><tbody>';
 
   movs.forEach(function(m){
     var fecha = m.fecha ? new Date(m.fecha).toLocaleString('es-CO') : '';
@@ -8231,7 +8245,7 @@ function exportarPDF() {
     var tipoTxt = (m.tipo==='despacho' && m.origenPedido) ? 'pedido a pastor' : m.tipo;
     html += '<tr><td>'+fecha+'</td><td>'+tipoTxt+'</td><td>'+m.material+'</td>' +
       '<td class="'+cls+'">'+sig+m.cantidad+'</td><td>'+(m.departamento||'')+'</td>' +
-      '<td>'+(m.responsable||'')+'</td><td>'+(m.recibe||'')+'</td></tr>';
+      '<td>'+(m.responsable||'')+'</td><td>'+(m.recibe||'')+'</td><td>'+escLib(obsMov(m))+'</td></tr>';
   });
 
   html += '</tbody></table></body></html>';
