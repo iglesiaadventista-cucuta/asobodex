@@ -3015,6 +3015,20 @@ function bibliaBadgeLargo(it) {
 // ── INFORME DE BIBLIAS ENTREGADAS ───────────────────────────────────────────
 // Sale del historial de movimientos: pedidos entregados, distribuciones directas, despachos y envíos ocasionales
 // (restan) e ingresos a bodega (suman). El saldo de cada fila se calcula hacia atrás desde el inventario actual.
+// A qué distrito fue una entrega: el campo distrito; si viene vacío (despacho manual con texto libre),
+// se busca un distrito dentro de lo que se escribió en "Recibe"/nota, y por último el nombre del pastor en la lista de pastores.
+function bibDistritoDe(m) {
+  if(m.distrito) return m.distrito;
+  var rec = String(m.recibe || '');
+  var texto = rec + ' ' + String(m.nota || '');
+  var d = extraerDistrito(texto);
+  if(d) return d;
+  var sinTilde = function(x){ return String(x).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+  var tt = sinTilde(texto);
+  for(var i = 0; i < DISTRITOS.length; i++) { if(tt.indexOf(sinTilde(DISTRITOS[i])) !== -1) return DISTRITOS[i]; }
+  var nombre = rec.split(' — ')[0].split(' - ')[0].trim();
+  return nombre ? (buscarDistritoPastor(nombre) || '') : '';
+}
 function bibDatos() {
   var item = invPorNombre('Biblias');
   // Los pastores piden por el link "Biblias - bautismales" y otras veces "Biblias": las dos son el mismo material
@@ -3039,7 +3053,7 @@ function bibDatos() {
     else tipo = String(m.tipo || 'Movimiento');
     var afecta = !movFueraDeInventario(m) && !/no se descontó stock/.test(m.nota || '');   // si no estaba en inventario, no movió el stock
     filas.push({ m: m, i: i, mat: m.material || '', afectaStock: afecta, fecha: m.fecha, tipo: tipo, signo: signo, cant: cant, esEntrega: esEntrega, esDevol: esDevol, esIngreso: esIngreso,
-      neto: afecta ? signo * cant : 0, distrito: m.distrito || m.departamento || '', recibe: m.recibe || '', quien: m.responsable || '',
+      neto: afecta ? signo * cant : 0, distrito: bibDistritoDe(m), recibe: m.recibe || '', quien: m.responsable || '',
       detalle: [obsMov(m), m.nota && obsMov(m) !== m.nota ? m.nota : ''].filter(Boolean).join(' · '), guia: m.guiaUrl || '' });
   });
   // del más viejo al más nuevo (los movimientos llegan del más nuevo al más viejo: a igual hora, el de mayor índice es el anterior)
@@ -3081,8 +3095,8 @@ function bibResumen(D, rango) {
       r.entregadas += f.cant; r.entregas++;
       r.porTipo[f.tipo] = r.porTipo[f.tipo] || { n: 0, u: 0 }; r.porTipo[f.tipo].n++; r.porTipo[f.tipo].u += f.cant;
       var dn = (f.distrito || 'Sin distrito');
-      var o = r.porDistrito[dn] || (r.porDistrito[dn] = { n: 0, u: 0, ultima: null });
-      o.n++; o.u += f.cant; if(!o.ultima || f.fecha > o.ultima) o.ultima = f.fecha;
+      var o = r.porDistrito[dn] || (r.porDistrito[dn] = { n: 0, u: 0, ultima: null, quienes: {} });
+      o.n++; o.u += f.cant; if(!f.distrito) o.quienes[(f.recibe || f.quien || 'sin dato') + ' (' + f.cant + ')'] = 1; if(!o.ultima || f.fecha > o.ultima) o.ultima = f.fecha;
       if(!r.ultima || f.fecha > r.ultima) r.ultima = f.fecha;
     } else if(f.esDevol) r.devoluciones += f.cant;
     else r.ingresos += f.cant;
@@ -3195,13 +3209,14 @@ async function descargarInformeBiblias() {
 
     // ── Hoja 3: Por distrito ──
     var ws3 = wb.addWorksheet('Por distrito', { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws3.columns = [{ width: 30 }, { width: 12 }, { width: 16 }, { width: 18 }];
-    encabezado(ws3, 1, ['Distrito', 'Entregas', 'Biblias entregadas', 'Última entrega']);
+    ws3.columns = [{ width: 30 }, { width: 12 }, { width: 18 }, { width: 18 }, { width: 70 }];
+    encabezado(ws3, 1, ['Distrito', 'Entregas (veces)', 'Biblias entregadas', 'Última entrega', 'A quién (cuando no se anotó distrito)']);
     var dists = Object.keys(R.porDistrito).sort(function(a, b) { return R.porDistrito[b].u - R.porDistrito[a].u; });
     dists.forEach(function(dn, i) {
       var o = R.porDistrito[dn], r = ws3.getRow(i + 2);
       r.getCell(1).value = dn; r.getCell(2).value = o.n; r.getCell(3).value = o.u; r.getCell(3).numFmt = '#,##0';
       r.getCell(4).value = o.ultima; r.getCell(4).numFmt = 'dd/mm/yyyy';
+      r.getCell(5).value = Object.keys(o.quienes).join('; ');
     });
     var tr = ws3.getRow(dists.length + 2);
     tr.getCell(1).value = 'TOTAL'; tr.getCell(2).value = R.entregas; tr.getCell(3).value = R.entregadas; tr.getCell(3).numFmt = '#,##0';
