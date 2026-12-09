@@ -3461,6 +3461,9 @@ function verDetalleSol(btn) {
   if (isAdmin && r.estado === 'aprobado') {
     footHtml = '<button class="btn bpri" data-id="'+r.id+'" onclick="enviarConGuia(this)">📤 Marcar como enviado</button>' + footHtml;
   }
+  if (isAdmin && r.estado === 'entregado') {
+    footHtml = '<button class="btn bpri" id="btnReenviarCorreo" onclick="reenviarCorreoEntrega(\'' + r.id + '\')">📧 Reenviar correo al pastor</button>' + footHtml;
+  }
   document.getElementById('mSolFoot').innerHTML = footHtml;
 
   // Preview de foto
@@ -3644,6 +3647,55 @@ async function aprobarConItems(btn) {
   }
 }
 
+// Traduce el error de EmailJS a algo que se entienda
+function motivoErrorCorreo(e) {
+  var st = e && e.status, tx = String((e && (e.text || e.message)) || '');
+  if(st === 426) return 'se acabó el límite mensual de correos de EmailJS (plan gratis: 200 al mes)';
+  if(st === 429) return 'se mandaron muchos correos muy seguidos; espera un minuto y reintenta';
+  if(st === 412 || /gmail_api|invalid_grant|insufficient|authentication|oauth/i.test(tx)) return 'la conexión de EmailJS con el correo de envío venció o fue rechazada (hay que reconectar el servicio en emailjs.com)';
+  if(/recipient/i.test(tx)) return 'el correo del pastor está vacío o mal escrito';
+  if(st === 400 && /user_id|public key|account/i.test(tx)) return 'la clave de EmailJS no es válida';
+  return (st ? '[' + st + '] ' : '') + (tx || 'error desconocido');
+}
+// Manda al pastor el aviso de envío con el link de la guía. Devuelve true si salió.
+async function correoEntregaPastor(r, guiaUrl, esReenvio) {
+  var correo = r.correo || r.email;
+  if(!correo || String(correo).indexOf('@') < 0) {
+    toast('⚠️ NO se pudo avisar al pastor ' + (r.pastor || '') + ': el pedido no trae un correo válido', 'warn');
+    return false;
+  }
+  var items = (r.items || []).filter(function(it){ return !it.rechazado; });
+  var materialesTxt = items.map(function(it){ return '• ' + it.nombre + ': ' + it.cantidad + (it.iglesia ? ' (Iglesia: ' + it.iglesia + ')' : ''); }).join('\n');
+  var msgGuia = guiaUrl ? '\n\n📷 Foto de la guía de envío: ' + guiaUrl : '';
+  var msgPastor = 'Hola ' + (r.pastor || '') + ',\n\nTu pedido para el distrito ' + (r.distrito || '') + ' ha sido ENVIADO.\n\nMateriales enviados:\n' + materialesTxt + msgGuia + '\n\nAsoBodex — Asociación del Noreste Colombiano';
+  var asunto = 'Tu pedido fue enviado — ' + (r.distrito || '');
+  if(!window.emailjs) { toast('⚠️ El servicio de correo no cargó; el pastor NO recibió el aviso', 'warn'); }
+  else {
+    try {
+      await emailjs.send(EJS.service, EJS.template, { to_email: correo, asunto: asunto, mensaje: msgPastor, name: 'AsoBodex Sistema', email: EJS.email });
+      toast('✓ Correo con la guía enviado a ' + (r.pastor || correo) + ' (' + correo + ')');
+      return true;
+    } catch(e) {
+      console.error('Error enviando correo al pastor:', e);
+      toast('⚠️ El correo al pastor NO salió: ' + motivoErrorCorreo(e), 'err');
+    }
+  }
+  if(confirm('El correo automático a ' + (r.pastor || correo) + ' no salió.\n\n¿Quieres abrir tu correo con el mensaje ya escrito (con el link de la guía) para enviárselo tú mismo?')) {
+    var a = document.createElement('a');
+    a.href = 'mailto:' + encodeURIComponent(correo) + '?subject=' + encodeURIComponent(asunto) + '&body=' + encodeURIComponent(msgPastor);
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+  return false;
+}
+async function reenviarCorreoEntrega(id) {
+  var r = STATE.requests.find(function(x){ return x.id === id; });
+  if(!r) return;
+  var btn = document.getElementById('btnReenviarCorreo');
+  if(btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+  await correoEntregaPastor(r, r.guiaUrl || '', true);
+  if(btn) { btn.disabled = false; btn.textContent = '📧 Reenviar correo al pastor'; }
+}
+
 // Enviar con guía adjunta
 async function enviarConGuia(btn) {
   var id = btn.getAttribute('data-id');
@@ -3748,23 +3800,9 @@ async function enviarConGuia(btn) {
 
       await registrarGastoEnvio(r.distrito, costoEnvio, 'pedido', 'Pedido entregado — '+(r.pastor||''));
 
-      // Notificar al pastor con link de la guía
-      var msgGuia = guiaUrl ? '\n\n📷 Foto de la guía de envío: ' + guiaUrl : '';
-      var correo = r.correo || r.email;
-      if(correo && correo.includes('@') && window.emailjs) {
-        var materialesTxt = items.filter(function(it){return !it.rechazado;}).map(function(it){
-          return '• ' + it.nombre + ': ' + it.cantidad + (it.iglesia ? ' (Iglesia: ' + it.iglesia + ')' : '');
-        }).join('\n');
-        var msgPastor = 'Hola ' + (r.pastor||'') + ',\n\nTu pedido para el distrito ' + (r.distrito||'') + ' ha sido ENVIADO.\n\nMateriales enviados:\n' + materialesTxt + msgGuia + '\n\nAsoBodex — Asociación del Noreste Colombiano';
-        emailjs.send(EJS.service, EJS.template, {
-          to_email: correo,
-          asunto: 'Tu pedido fue enviado — ' + (r.distrito||''),
-          mensaje: msgPastor,
-          name: 'AsoBodex Sistema',
-          email: EJS.email
-        }).then(function(resp) { console.log('✓ Email pastor enviado OK:', resp.status); })
-          .catch(function(e) { console.error('✗ Email pastor ERROR:', e); });
-      }
+      // Notificar al pastor con link de la guía (si falla, se le dice a quien despacha — antes el error quedaba escondido en la consola)
+      var correoOk = await correoEntregaPastor(r, guiaUrl, false);
+      if(!guiaUrl && correoOk) toast('Ojo: este envío no tiene foto de la guía; el pastor recibió el aviso sin ella','warn');
       closeM('mVerSol');
     }
   } catch(e) {
