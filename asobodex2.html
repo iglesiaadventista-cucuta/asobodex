@@ -864,30 +864,24 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
         <div style="font-size:12px;color:var(--t2);margin-top:2px">Materiales con costo (talonarios, libro misionero, etc.) — se agregan solos cuando se aprueba un pedido con costo, o los podés agregar a mano. Marcá el estado de cada uno cuando cambie.</div>
       </div>
 
-      <div class="panel" id="balancePanel" style="margin-bottom:16px">
-        <div class="ph" style="gap:8px;flex-wrap:wrap">
-          <span class="pt">📊 Balance por distrito</span>
+      <div class="g3" id="cobrosResumen" style="margin-bottom:16px"></div>
+
+      <div class="panel">
+        <div class="ph">
+          <span class="pt">Lista de cobros</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <select class="fc" id="balAnio" onchange="renderBalance()" style="width:auto;padding:6px 10px;font-size:12px" aria-label="Año"></select>
-            <input type="text" class="fc" id="balBuscar" placeholder="Buscar distrito..." oninput="renderBalance()" style="width:150px;padding:6px 10px;font-size:12px">
-            <select class="fc" id="balOrden" onchange="renderBalance()" style="width:auto;padding:6px 10px;font-size:12px" aria-label="Ordenar por">
-              <option value="gasto">Más gasto de envío</option>
-              <option value="unidades">Más material pedido</option>
-              <option value="pedidos">Más pedidos</option>
-              <option value="cobrar">Más por cobrar</option>
-              <option value="nombre">Orden A–Z</option>
+            <input type="text" class="fc" id="cbBuscar" placeholder="Buscar por pastor..." oninput="renderCobros()" style="width:170px;padding:6px 10px;font-size:12px">
+            <select class="fc" id="cbFiltroEstado" onchange="renderCobros()" style="width:auto;padding:6px 10px;font-size:12px">
+              <option value="">Todos los estados</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="pagando">Pagando</option>
+              <option value="atrasado">Atrasado</option>
+              <option value="pagado">Pagado</option>
             </select>
-            <button class="btn bsm bgold" onclick="exportarBalance()">⬇ Excel</button>
           </div>
         </div>
-        <div class="pb">
-          <div class="ad-nota">Solo informativo: lo que cada distrito ha pedido en el año, cuánto material se le ha enviado y lo que costó el transporte. Sale de los pedidos, los envíos y los cobros del sistema.</div>
-          <div id="balanceResumen" class="ad-kpis"></div>
-          <div id="balanceLista" class="bal-grid"></div>
-        </div>
+        <div id="cobrosLista"></div>
       </div>
-
-      <div class="g3" id="cobrosResumen" style="margin-bottom:16px"></div>
 
       <div class="panel" style="margin-bottom:16px">
         <div class="ph"><span class="pt">➕ Agregar cobro manual</span></div>
@@ -925,22 +919,29 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
         </div>
       </div>
 
-      <div class="panel">
-        <div class="ph">
-          <span class="pt">Lista de cobros</span>
+      <details class="panel" id="balancePanel" style="margin-bottom:16px;overflow:hidden">
+        <summary><div class="ph" style="gap:8px;flex-wrap:wrap"><span class="pt">📊 Balance por distrito (solo informativo)</span><span class="ph-flecha">▼</span></div></summary>
+        <div class="ph" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input type="text" class="fc" id="cbBuscar" placeholder="Buscar por pastor..." oninput="renderCobros()" style="width:170px;padding:6px 10px;font-size:12px">
-            <select class="fc" id="cbFiltroEstado" onchange="renderCobros()" style="width:auto;padding:6px 10px;font-size:12px">
-              <option value="">Todos los estados</option>
-              <option value="pendiente">Pendiente</option>
-              <option value="pagando">Pagando</option>
-              <option value="atrasado">Atrasado</option>
-              <option value="pagado">Pagado</option>
+            <select class="fc" id="balAnio" onchange="renderBalance()" style="width:auto;padding:6px 10px;font-size:12px" aria-label="Año"></select>
+            <input type="text" class="fc" id="balBuscar" placeholder="Buscar distrito..." oninput="renderBalance()" style="width:150px;padding:6px 10px;font-size:12px">
+            <select class="fc" id="balOrden" onchange="renderBalance()" style="width:auto;padding:6px 10px;font-size:12px" aria-label="Ordenar por">
+              <option value="gasto">Más gasto de envío</option>
+              <option value="unidades">Más material pedido</option>
+              <option value="pedidos">Más pedidos</option>
+              <option value="cobrar">Más por cobrar</option>
+              <option value="nombre">Orden A–Z</option>
             </select>
+            <button class="btn bsm bgold" onclick="exportarBalance()">⬇ Excel</button>
           </div>
         </div>
-        <div id="cobrosLista"></div>
-      </div>
+        <div class="pb">
+          <div class="ad-nota">Solo informativo: lo que cada distrito ha pedido en el año, cuánto material se le ha enviado y lo que costó el transporte. Sale de los pedidos, los envíos y los cobros del sistema.</div>
+          <div id="balanceResumen" class="ad-kpis"></div>
+          <div id="balanceLista" class="bal-grid"></div>
+        </div>
+      </details>
+
     </div>
 
     <!-- HISTORIAL -->
