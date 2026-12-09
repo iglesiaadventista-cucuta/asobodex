@@ -569,11 +569,15 @@ body.sin-fondo #toast,body.sin-fondo .ad-tip{background:var(--navy2);backdrop-fi
 <option value="Niños y Adolescentes">Niños y Adolescentes</option>
           </select>
           <input class="fc" id="fQ" placeholder="🔍 Buscar material..." style="width:180px;padding:7px 10px;font-size:12px" oninput="renderInv()">
+          <select class="fc" style="width:auto;padding:7px 10px;font-size:12px" id="fAnio" onchange="renderInv()" title="Ver cuánto ingresó de cada material en un año"><option value="">📅 Ingresos por año…</option></select>
+          <label id="fAnioSoloWrap" style="display:none;align-items:center;gap:5px;font-size:12px;color:var(--t2);cursor:pointer"><input type="checkbox" id="fAnioSolo" onchange="renderInv()"> Solo los que ingresaron</label>
+          <button class="btn bsm" id="fAnioXls" style="display:none" onclick="exportarIngresosAnio()">📥 Excel</button>
         </div>
       </div>
+      <div id="invAnioResumen" style="display:none;margin:0;padding:10px 14px;background:var(--navy2);border:1px solid var(--bd);border-top:0;font-size:13px;color:var(--t1)"></div>
       <div class="panel" style="border-radius:0 0 var(--r2) var(--r2)">
         <div class="tw"><table>
-          <thead><tr><th>Material</th><th>Departamento</th><th>Cantidad</th><th>Mínimo</th><th>Fecha ingreso</th><th>Tiempo bodega</th><th>Estado</th><th class="admin-el">Acciones</th></tr></thead>
+          <thead><tr id="invHead"><th>Material</th><th>Departamento</th><th>Cantidad</th><th>Mínimo</th><th>Fecha ingreso</th><th>Tiempo bodega</th><th>Estado</th><th class="admin-el">Acciones</th></tr></thead>
           <tbody id="invTbl"></tbody>
         </table></div>
       </div>
@@ -2644,6 +2648,69 @@ function verFotoCompleta(url) {
   openM('mVerFoto');
 }
 
+// ── Ingresos por año ─────────────────────────────────────────────────────────
+// Suma, por material, lo que entró a bodega en un año (compras, registro inicial, stock agregado).
+// Las correcciones (cuando se elimina una distribución y el stock vuelve) NO cuentan como ingreso.
+function _nombreMat(n) { return String(n || '').trim().toLowerCase(); }
+function _esIngresoReal(m) {
+  return m && m.tipo === 'ingreso' && String(m.nota || '').indexOf('Corrección') !== 0 && m.fecha && Number(m.cantidad) > 0;
+}
+function aniosConIngresos() {
+  var set = {}; set[new Date().getFullYear()] = 1;
+  (STATE.movements || []).forEach(function(m) { if(_esIngresoReal(m)) set[m.fecha.getFullYear()] = 1; });
+  return Object.keys(set).map(Number).sort(function(a, b) { return b - a; });
+}
+function ingresosDelAnio(anio) {
+  var por = {};
+  (STATE.movements || []).forEach(function(m) {
+    if(!_esIngresoReal(m) || m.fecha.getFullYear() !== anio) return;
+    var k = _nombreMat(m.material);
+    var o = por[k] || (por[k] = { u: 0, n: 0, ultimo: null });
+    o.u += Number(m.cantidad); o.n++;
+    if(!o.ultimo || m.fecha > o.ultimo) o.ultimo = m.fecha;
+  });
+  return por;
+}
+function _prepararSelectorAnio() {
+  var sel = document.getElementById('fAnio'); if(!sel) return;
+  var anios = aniosConIngresos();
+  var firma = anios.join(',');
+  if(sel.getAttribute('data-firma') === firma) return;
+  var actual = sel.value;
+  sel.innerHTML = '<option value="">📅 Ingresos por año…</option>' + anios.map(function(a) { return '<option value="' + a + '">Ingresos de ' + a + '</option>'; }).join('');
+  sel.value = actual;
+  sel.setAttribute('data-firma', firma);
+}
+function exportarIngresosAnio() {
+  if(typeof XLSX === 'undefined') { toast('No cargó la librería de Excel, recarga la página', 'err'); return; }
+  var anio = Number(document.getElementById('fAnio').value);
+  if(!anio) return;
+  var por = ingresosDelAnio(anio);
+  var filas = STATE.items.slice().sort(function(a, b) { return a.nombre.localeCompare(b.nombre); }).map(function(i) {
+    var o = por[_nombreMat(i.nombre)] || { u: 0, n: 0, ultimo: null };
+    return {
+      'Material': i.nombre, 'Departamento': i.departamento || '',
+      ['Unidades que ingresaron en ' + anio]: o.u, 'Veces que ingresó': o.n,
+      'Último ingreso del año': o.ultimo ? o.ultimo.toISOString().slice(0, 10) : '',
+      'Stock actual': i.cantidad
+    };
+  });
+  var ws = XLSX.utils.json_to_sheet(filas);
+  ws['!cols'] = [{wch:38},{wch:22},{wch:28},{wch:16},{wch:20},{wch:12}];
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Ingresos ' + anio);
+  XLSX.writeFile(wb, 'ingresos_materiales_' + anio + '.xlsx');
+}
+
+function celdasAnio(porAnio, i) {
+  if(!porAnio) return '';
+  var o = porAnio[_nombreMat(i.nombre)];
+  if(!o) return '<td style="color:var(--t3,var(--t2))">—</td><td style="color:var(--t3,var(--t2))">—</td>';
+  return '<td><strong style="color:var(--teal);font-family:monospace">+' + o.u.toLocaleString('es-CO') + '</strong>' +
+    '<div style="font-size:11px;color:var(--t2)">' + o.n + ' ingreso' + (o.n === 1 ? '' : 's') + '</div></td>' +
+    '<td style="font-size:12px;color:var(--t2)">' + o.ultimo.toLocaleDateString('es-CO') + '</td>';
+}
+
 function renderInv() {
   var dept = document.getElementById('fDept') ? document.getElementById('fDept').value : '';
   var q = document.getElementById('fQ') ? document.getElementById('fQ').value.toLowerCase() : '';
@@ -2652,8 +2719,34 @@ function renderInv() {
   if (dept) items = items.filter(function(i){ return i.departamento===dept; });
   if (q) items = items.filter(function(i){ return i.nombre.toLowerCase().indexOf(q)>=0; });
 
+  // Vista por año (opcional)
+  _prepararSelectorAnio();
+  var selAnio = document.getElementById('fAnio');
+  var anio = selAnio && selAnio.value ? Number(selAnio.value) : 0;
+  var porAnio = anio ? ingresosDelAnio(anio) : null;
+  var soloIng = anio && document.getElementById('fAnioSolo') && document.getElementById('fAnioSolo').checked;
+  var wrapSolo = document.getElementById('fAnioSoloWrap'); if(wrapSolo) wrapSolo.style.display = anio ? 'flex' : 'none';
+  var btnXls = document.getElementById('fAnioXls'); if(btnXls) btnXls.style.display = anio ? '' : 'none';
+  var head = document.getElementById('invHead');
+  if(head) head.innerHTML = '<th>Material</th><th>Departamento</th><th>Cantidad</th>' +
+    (anio ? '<th style="color:var(--teal)">Ingresó en ' + anio + '</th><th>Último ingreso</th>' : '') +
+    '<th>Mínimo</th><th>Fecha ingreso</th><th>Tiempo bodega</th><th>Estado</th><th class="admin-el">Acciones</th>';
+  var resumen = document.getElementById('invAnioResumen');
+  if(anio) {
+    var totU = 0, totN = 0, conIng = 0;
+    items.forEach(function(i) { var o = porAnio[_nombreMat(i.nombre)]; if(o) { totU += o.u; totN += o.n; conIng++; } });
+    if(soloIng) items = items.filter(function(i) { return porAnio[_nombreMat(i.nombre)]; });
+    if(resumen) {
+      resumen.style.display = 'block';
+      resumen.innerHTML = '📅 <strong>En ' + anio + ' ingresaron ' + totU.toLocaleString('es-CO') + ' unidades</strong> en ' + totN + ' ingreso' + (totN === 1 ? '' : 's') +
+        ' a ' + conIng + ' material' + (conIng === 1 ? '' : 'es') + '.' +
+        '<span style="color:var(--t2)"> Se cuentan los ingresos registrados en el sistema (registro del material y stock agregado).</span>';
+    }
+  } else if(resumen) { resumen.style.display = 'none'; }
+  var nCols = anio ? 10 : 8;
+
   if (!items.length) {
-    document.getElementById('invTbl').innerHTML = '<tr><td colspan="8" class="empty" style="text-align:center">Sin materiales registrados</td></tr>';
+    document.getElementById('invTbl').innerHTML = '<tr><td colspan="' + nCols + '" class="empty" style="text-align:center">' + (soloIng ? 'Ningún material tuvo ingresos en ' + anio : 'Sin materiales registrados') + '</td></tr>';
     return;
   }
 
@@ -2667,6 +2760,7 @@ function renderInv() {
       '<td><div style="display:flex;align-items:center;gap:10px">' + fotoThumb(i,32) + '<div style="font-weight:600">' + (i.destacado?'⭐ ':'') + i.nombre + '</div></div></td>' +
       '<td>' + dBadge(i.departamento) + '</td>' +
       '<td>' + qBar(i) + '</td>' +
+      celdasAnio(porAnio, i) +
       '<td style="color:var(--t2);font-family:monospace">' + i.minimo + '</td>' +
       '<td style="font-size:12px;color:var(--t2)">' + (i.fechaIngreso ? new Date(i.fechaIngreso).toLocaleDateString('es-CO') : '—') + '</td>' +
       '<td>' + oldTag + '</td>' +
