@@ -124,7 +124,13 @@ service cloud.firestore {
     // su cambio se limita en el cliente al ítem "Biblias", y no depende del
     // cierre de período porque no es una acción financiera.
     match /pedidos/{id} {
-      allow create: if true;
+      // Cualquiera puede mandar un pedido (formulario público), pero con forma de pedido: nace "pendiente",
+      // con textos y listas de tamaño razonable. Así no se pueden crear pedidos ya aprobados ni basura gigante.
+      allow create: if request.resource.data.estado == 'pendiente'
+        && request.resource.data.pastor is string && request.resource.data.pastor.size() <= 200
+        && request.resource.data.distrito is string && request.resource.data.distrito.size() <= 200
+        && request.resource.data.items is list && request.resource.data.items.size() <= 150
+        && request.resource.data.keys().size() <= 20;
       allow read: if true;
       allow update: if (esAdmin() && !mesCerrado(resource.data.fecha)) || esSecretaria();
       allow delete: if esAdmin();

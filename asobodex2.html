@@ -2326,8 +2326,8 @@ function startListeners(db) {
   }));
 
   window._unsubscribers.push(ons(q(col(db,'pedidos'), ord('fecha','desc')), function(snap) {
-    STATE.requests = snap.docs.map(function(d) {
-      var data = d.data();
+    STATE.requests = snap.docs.filter(function(d) { return idSeguro(d.id); }).map(function(d) {
+      var data = limpiarDato(d.data());
       return Object.assign({id: d.id}, data, {
         fecha: data.fecha && data.fecha.toDate ? data.fecha.toDate() : new Date()
       });
@@ -2903,13 +2903,13 @@ function renderSols() {
     var libroDuplicado = null;
     for (var ii = 0; ii < items.length; ii++) {
       var item = items[ii];
-      itemsHtml += '<span class="rtag">' + (item.nombre||'') + ' x' + (item.cantidad||'') + (item.iglesia ? ' (' + item.iglesia + ')' : '') + (item.codigoIglesia ? ' — Cód: ' + item.codigoIglesia : '') + (item.fotoUrl ? ' 📷' : '') + bibliaBadgeCorto(item) + '</span>';
+      itemsHtml += '<span class="rtag">' + escLib(item.nombre||'') + ' x' + escLib(item.cantidad||'') + (item.iglesia ? ' (' + escLib(item.iglesia) + ')' : '') + (item.codigoIglesia ? ' — Cód: ' + escLib(item.codigoIglesia) : '') + (item.fotoUrl ? ' 📷' : '') + bibliaBadgeCorto(item) + '</span>';
       var nombreSinTildesIt2 = (item.nombre||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
       if(!libroDuplicado && item.iglesia && nombreSinTildesIt2.indexOf('diacono')!==-1) {
         libroDuplicado = libroReciente(item.iglesia, r.distrito);
       }
     }
-    if (r.otros) itemsHtml += '<span class="rtag" style="border-color:var(--gold);color:var(--gold)">Otro: ' + r.otros + '</span>';
+    if (r.otros) itemsHtml += '<span class="rtag" style="border-color:var(--gold);color:var(--gold)">Otro: ' + escLib(r.otros) + '</span>';
 
     var fotoHtml = r.fotoRequerida ? '<div style="margin:8px 0;padding:8px 12px;background:rgba(231,76,60,.1);border-radius:6px;font-size:12px;color:var(--red)">Requiere foto del libro de diacono</div>' : '';
     if(libroDuplicado) {
@@ -2928,8 +2928,8 @@ function renderSols() {
       '<div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:10px">' +
         '<div class="rav">' + ini + '</div>' +
         '<div style="flex:1">' +
-          '<div style="font-size:13px;font-weight:700">' + (r.pastor||'') + '</div>' +
-          '<div style="font-size:11px;color:var(--teal);font-weight:600">' + (r.distrito||'') + '</div>' +
+          '<div style="font-size:13px;font-weight:700">' + escLib(r.pastor||'') + '</div>' +
+          '<div style="font-size:11px;color:var(--teal);font-weight:600">' + escLib(r.distrito||'') + '</div>' +
         '</div>' +
         '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
           badgeEstado(r.estado) +
@@ -3690,47 +3690,6 @@ function updIngreso() {
   const item=STATE.items.find(i=>i.id===id);
   document.getElementById('iAvail').textContent=item?item.cantidad+' und':'—';
 }
-async function doAgregarStock() {
-  var id   = document.getElementById('iItem').value;
-  var cant = parseInt(document.getElementById('iCant').value)||0;
-  var resp = document.getElementById('iResp').value.trim();
-  var nota = document.getElementById('iNota').value.trim();
-  if(!id||!cant||!resp){ toast('Completa material, cantidad y responsable','warn'); return; }
-  var item = STATE.items.find(function(i){ return i.id===id; });
-  if(!item) return;
-
-  // ALWAYS SUM to existing quantity
-  var nuevaCant = (item.cantidad || 0) + cant;
-
-  var btn = document.querySelector('[onclick="doAgregarStock()"]');
-  if(btn){ btn.textContent='Guardando...'; btn.disabled=true; }
-
-  try {
-    if(window._db && window._fbOps) {
-      var st = window._serverTimestamp;
-      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',id), {cantidad: nuevaCant});
-      await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
-        tipo:'ingreso', material:item.nombre, cantidad:cant,
-        departamento:item.departamento, responsable:resp, distrito:'',
-        nota:nota||'Entrada a bodega', fecha:st()
-      });
-      toast('Stock actualizado: '+item.nombre+' — '+item.cantidad+' + '+cant+' = '+nuevaCant+' und');
-      ['iItem','iCant','iResp','iNota'].forEach(function(x){
-        var el=document.getElementById(x); if(el) el.value='';
-      });
-      var av = document.getElementById('iAvail');
-      if(av) av.textContent='—';
-    } else {
-      toast('Sin conexion a Firebase','err');
-    }
-  } catch(e) {
-    toast('Error: '+e.message,'err');
-    console.error(e);
-  } finally {
-    if(btn){ btn.textContent='+ Agregar stock — actualizar inventario'; btn.disabled=false; }
-  }
-}
-
 // ── ACTIONS ──────────────────────────────────────────────────
 async function registrarMaterial() {
   var n    = document.getElementById('rNom').value.trim();
@@ -5881,6 +5840,16 @@ var AUD_ESTADO_TXT = {enviado:'Enviado', por_enviar:'Por enviar', en_bodega:'En 
 var AUD_ESTADO_CLASE = {enviado:'bok', por_enviar:'bgd', en_bodega:'bwn', siguiente:'bgr'};
 var _audLimite = 100;
 
+// Los pedidos los puede crear cualquiera desde el formulario público, así que su texto no es de fiar.
+// Antes de usarlo en pantalla se neutralizan los caracteres que permiten meter código (< > " ' `) y se descartan
+// documentos con un id raro (el id se usa dentro de botones). No cambia nada para nombres y textos normales.
+function limpiarDato(v) {
+  if(typeof v === 'string') return v.replace(/</g, '＜').replace(/>/g, '＞').replace(/"/g, '”').replace(/'/g, '’').replace(/`/g, '´');
+  if(Array.isArray(v)) return v.map(limpiarDato);
+  if(v && typeof v === 'object' && typeof v.toDate !== 'function' && !(v instanceof Date)) { var o = {}; Object.keys(v).forEach(function(k) { o[k] = limpiarDato(v[k]); }); return o; }
+  return v;
+}
+function idSeguro(id) { return /^[A-Za-z0-9_-]{1,64}$/.test(String(id)); }
 function escLib(s) {
   return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }

@@ -441,7 +441,7 @@ async function cargarPastoresRoster() {
     if(dl) {
       var nombres = PASTORES.map(function(p){ return p.nombre; });
       PASTORES_ROSTER.forEach(function(p){ if(p.nombre && nombres.indexOf(p.nombre)===-1) nombres.push(p.nombre); });
-      dl.innerHTML = nombres.map(function(n){ return '<option value="'+n+'">'; }).join('');
+      dl.innerHTML = nombres.map(function(n){ return '<option value="'+_escH(n)+'">'; }).join('');
     }
   } catch(e) {
     console.warn('No se pudo cargar el roster de pastores:', e.message);
@@ -764,7 +764,7 @@ function _balPedir(dist) {
     const res = { anio: anio, pedidos: 0, entregados: 0, unidades: 0, mats: {}, ultimo: null, gasto: null, pedMes: [0,0,0,0,0,0,0,0,0,0,0,0], uniMes: [0,0,0,0,0,0,0,0,0,0,0,0], gastoMes: [0,0,0,0,0,0,0,0,0,0,0,0] };
     const ped = await getDocs(query(collection(db, 'pedidos'), where('distrito', '==', dist)));
     ped.forEach(function(d) {
-      const r = d.data(), f = aFecha(r.fecha);
+      const r = limpiarDato(d.data()), f = aFecha(r.fecha);
       if(!f || f.getFullYear() !== anio) return;
       res.pedidos++; res.pedMes[f.getMonth()]++;
       if(r.estado === 'entregado') res.entregados++;
@@ -962,8 +962,9 @@ function autocompletarCorreoPastor() {
   }
 }
 
+var _envioMailAdmin = null;   // promesa del correo al administrador (true si salió)
 function enviarNotificacionEmail(pastor, correo, distrito, items, otros) {
-  if(!window.emailjs) return;
+  if(!window.emailjs) { _envioMailAdmin = Promise.resolve(false); return; }
   var materiales = items.map(function(i) {
     return '• ' + i.nombre + ': ' + i.cantidad + (i.iglesia ? ' (Iglesia: ' + i.iglesia + ')' : '');
   }).join('\n');
@@ -974,7 +975,7 @@ function enviarNotificacionEmail(pastor, correo, distrito, items, otros) {
 
   // Enviar al admin
   console.log('Enviando email al admin:', MASTER_EMAIL);
-  emailjs.send(EJS_SERVICE, EJS_TEMPLATE, {
+  _envioMailAdmin = emailjs.send(EJS_SERVICE, EJS_TEMPLATE, {
     to_email: MASTER_EMAIL,
     asunto: 'Pedido de ' + distrito,
     mensaje: msgAdmin,
@@ -982,8 +983,10 @@ function enviarNotificacionEmail(pastor, correo, distrito, items, otros) {
     email: correo || 'sistema@asobodex.com'
   }).then(function(r) {
     console.log('✓ Email admin enviado OK:', r.status);
+    return true;
   }).catch(function(e) {
     console.error('✗ Email admin ERROR:', e);
+    return false;
   });
 
   // (Al pastor ya no se le manda correo de "recibida": para ahorrar cupo de EmailJS
@@ -1162,6 +1165,13 @@ function validarQty(id) {
 var IGLESIAS_PUB = null;
 function _normDistForm(s) {
   return String(s || '').replace(' (Solicitud interna)', '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+// Mismo limpiador que en el sistema: lo que viene de pedidos ajenos no se pinta tal cual.
+function limpiarDato(v) {
+  if(typeof v === 'string') return v.replace(/</g, '＜').replace(/>/g, '＞').replace(/"/g, '”').replace(/'/g, '’').replace(/`/g, '´');
+  if(Array.isArray(v)) return v.map(limpiarDato);
+  if(v && typeof v === 'object' && typeof v.toDate !== 'function' && !(v instanceof Date)) { var o = {}; Object.keys(v).forEach(function(k) { o[k] = limpiarDato(v[k]); }); return o; }
+  return v;
 }
 function _escH(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 function iglesiasDelDistrito(dist) {
@@ -1538,6 +1548,7 @@ async function enviar() {
     fecha: new Date().toISOString()
   };
 
+  var guardado = true;
   try {
     // Guardar en Firebase para que el admin lo vea en tiempo real
     const { initializeApp, getApps } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js");
@@ -1553,6 +1564,7 @@ async function enviar() {
     console.log('Pedido guardado en Firebase');
   } catch(e) {
     console.warn('Firebase error:', e.message);
+    guardado = false;
     // Fallback: guardar local
     try {
       const todos = JSON.parse(localStorage.getItem('abx_pedidos')||'[]');
@@ -1562,7 +1574,21 @@ async function enviar() {
   }
 
   // Notificación email
+  _envioMailAdmin = null;
   enviarNotificacionEmail(nombre, correo, dist, items, otros);
+  // Si el pedido no quedó guardado en el sistema, el correo al administrador es lo único que lo salva:
+  // si tampoco salió, no se le dice al pastor que se envió (se destraba el botón para que lo intente otra vez).
+  if(!guardado) {
+    var correoOk = false;
+    try { correoOk = _envioMailAdmin ? await _envioMailAdmin : false; } catch(e3) { correoOk = false; }
+    if(!correoOk) {
+      toast('No se pudo enviar el pedido. Revisa tu internet e inténtalo de nuevo.', 'err');
+      var bEnv = document.getElementById('btnEnv');
+      if(bEnv) { bEnv.classList.remove('animate'); bEnv.style.pointerEvents = ''; }
+      var ow = document.getElementById('ordWrap'); if(ow) ow.classList.remove('enviando');
+      return;
+    }
+  }
 
   // Mostrar pantalla de éxito
   setTimeout(function() {
