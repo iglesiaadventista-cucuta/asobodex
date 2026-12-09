@@ -482,7 +482,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261209a"></script>
+<script src="ayuda_contenido_sistema.js?v=20261209b"></script>
 <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -804,6 +804,19 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
       <div style="margin-bottom:14px">
         <div style="font-size:16px;font-weight:700">📖 Solicitudes de Biblias</div>
         <div style="font-size:12px;color:var(--t2);margin-top:2px">Revisa cada solicitud, ajusta la cantidad si hace falta, y autoriza o rechaza el envío. El administrador lo ve automáticamente en el pedido.</div>
+      </div>
+      <div class="panel" style="margin-bottom:16px">
+        <div class="ph" style="gap:8px;flex-wrap:wrap"><span class="pt">📊 Informe de Biblias entregadas</span></div>
+        <div class="pb">
+          <div id="bibInfoTarjetas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px"></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+            <div class="fg" style="margin:0"><label>Período</label><select class="fc" id="bibPeriodo" onchange="renderInformeBiblias()" style="width:auto;min-width:170px"></select></div>
+            <div class="fg" style="margin:0"><label>Desde (opcional)</label><input type="date" class="fc" id="bibDesde" onchange="renderInformeBiblias()" style="width:auto"></div>
+            <div class="fg" style="margin:0"><label>Hasta (opcional)</label><input type="date" class="fc" id="bibHasta" onchange="renderInformeBiblias()" style="width:auto"></div>
+            <button class="btn bgold" onclick="descargarInformeBiblias()">📥 Descargar informe en Excel</button>
+          </div>
+          <div style="font-size:11px;color:var(--t2);margin-top:10px">El Excel trae 3 hojas: <strong>Resumen</strong> (cuántas había, cuántas entraron, cuántas salieron y cuántas quedan), <strong>Movimientos</strong> (cada entrega con fecha, destino, quién la despachó y el saldo) y <strong>Por distrito</strong>.</div>
+        </div>
       </div>
       <div id="bibliasPendientes"></div>
       <details class="panel" style="padding:0;margin-top:16px">
@@ -2558,7 +2571,7 @@ window.addEventListener('resize', function(){
 });
 
 // ── RENDER ───────────────────────────────────────────────────
-function renderAll() { renderDash(); renderInv(); renderDesp(); renderSols(); renderHist(); renderPedidos(); renderMisSolicitudes(); renderLibros(); renderRemisiones(); renderDistribuciones(); renderDistribucionesBiblias(); renderAuditoria(); renderNovedadesLibros(); popSelects(); updBadges(); renderTesoreria(); renderBiblias(); renderCobros(); renderPastores(); renderMapaDash(); }
+function renderAll() { renderDash(); renderInv(); renderDesp(); renderSols(); renderHist(); renderPedidos(); renderMisSolicitudes(); renderLibros(); renderRemisiones(); renderDistribuciones(); renderDistribucionesBiblias(); renderAuditoria(); renderNovedadesLibros(); popSelects(); updBadges(); renderTesoreria(); renderBiblias(); renderInformeBiblias(); renderCobros(); renderPastores(); renderMapaDash(); }
 
 // Color del texto de las gráficas: sale del tema activo (claro u oscuro).
 function graficaNum() { return (getComputedStyle(document.body).getPropertyValue('--t1') || '').trim() || '#e8edf3'; }
@@ -2997,6 +3010,212 @@ function bibliaBadgeLargo(it) {
     return '<div style="margin-top:8px;padding:8px 10px;background:rgba(46,204,113,.12);border-radius:var(--r);font-size:11px;color:var(--green)">✅ Autorizada por Secretaría'+cambio+'</div>';
   }
   return '<div style="margin-top:8px;padding:8px 10px;background:rgba(231,76,60,.12);border-radius:var(--r);font-size:11px;color:var(--red)">🚫 Rechazada por Secretaría'+(it.secretaria.motivo?' — Motivo: '+it.secretaria.motivo:'')+'</div>';
+}
+
+// ── INFORME DE BIBLIAS ENTREGADAS ───────────────────────────────────────────
+// Sale del historial de movimientos: pedidos entregados, distribuciones directas, despachos y envíos ocasionales
+// (restan) e ingresos a bodega (suman). El saldo de cada fila se calcula hacia atrás desde el inventario actual.
+function bibDatos() {
+  var item = invPorNombre('Biblias');
+  var kB = claveNombreInv('Biblias'), kI = item ? claveNombreInv(item.nombre) : kB;
+  var filas = [];
+  (STATE.movements || []).forEach(function(m, i) {
+    var k = claveNombreInv(m.material || '');
+    if(k !== kB && k !== kI) return;
+    var cant = Number(m.cantidad) || 0;
+    if(!cant || !m.fecha) return;
+    var tipo, signo = -1, esEntrega = true, esDevol = false, esIngreso = false;
+    if(m.tipo === 'ingreso') {
+      esEntrega = false;
+      if(String(m.nota || '').indexOf('Corrección') === 0) { tipo = 'Devolución (se eliminó una entrega)'; esDevol = true; }
+      else { tipo = 'Ingreso a bodega'; esIngreso = true; }
+      signo = 1;
+    }
+    else if(m.tipo === 'despacho' && m.origenPedido === true) tipo = 'Entrega de pedido de pastor';
+    else if(m.tipo === 'despacho') tipo = 'Despacho';
+    else if(m.tipo === 'distribucion') tipo = 'Distribución directa';
+    else if(m.tipo === 'envio_ocasional') tipo = 'Envío ocasional';
+    else tipo = String(m.tipo || 'Movimiento');
+    var afecta = !movFueraDeInventario(m);          // un envío "fuera de inventario" no movió el stock
+    filas.push({ m: m, i: i, fecha: m.fecha, tipo: tipo, signo: signo, cant: cant, esEntrega: esEntrega, esDevol: esDevol, esIngreso: esIngreso,
+      neto: afecta ? signo * cant : 0, distrito: m.distrito || m.departamento || '', recibe: m.recibe || '', quien: m.responsable || '',
+      detalle: [obsMov(m), m.nota && obsMov(m) !== m.nota ? m.nota : ''].filter(Boolean).join(' · '), guia: m.guiaUrl || '' });
+  });
+  // del más viejo al más nuevo (los movimientos llegan del más nuevo al más viejo: a igual hora, el de mayor índice es el anterior)
+  filas.sort(function(a, b) { return (a.fecha - b.fecha) || (b.i - a.i); });
+  var stock = item ? Number(item.cantidad) || 0 : null;
+  var totalNeto = filas.reduce(function(t, f) { return t + f.neto; }, 0);
+  var saldo = stock === null ? null : stock - totalNeto;     // lo que había antes del primer movimiento
+  var saldoInicial = saldo;
+  filas.forEach(function(f) { if(saldo !== null) { saldo += f.neto; f.saldo = saldo; } else f.saldo = null; });
+  return { item: item, stock: stock, filas: filas, saldoInicial: saldoInicial };
+}
+function bibAniosDisponibles(filas) {
+  var set = {}; set[new Date().getFullYear()] = 1;
+  filas.forEach(function(f) { set[f.fecha.getFullYear()] = 1; });
+  return Object.keys(set).map(Number).sort(function(a, b) { return b - a; });
+}
+// Rango elegido: las fechas "Desde/Hasta" mandan sobre el período del selector.
+function bibRango() {
+  var sel = document.getElementById('bibPeriodo'), v = sel ? sel.value : '';
+  var d = document.getElementById('bibDesde'), h = document.getElementById('bibHasta');
+  var desde = null, hasta = null, etiqueta = 'Todo el historial';
+  if(v && v.charAt(0) === 'y') { var y = Number(v.slice(1)); desde = new Date(y, 0, 1); hasta = new Date(y, 11, 31, 23, 59, 59, 999); etiqueta = 'Año ' + y; }
+  if(d && d.value) { var p = d.value.split('-'); desde = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+  if(h && h.value) { var q = h.value.split('-'); hasta = new Date(Number(q[0]), Number(q[1]) - 1, Number(q[2]), 23, 59, 59, 999); }
+  if((d && d.value) || (h && h.value)) {
+    var f = function(x) { return x.toLocaleDateString('es-CO'); };
+    etiqueta = 'Del ' + (desde ? f(desde) : 'inicio') + ' al ' + (hasta ? f(hasta) : 'hoy');
+  }
+  return { desde: desde, hasta: hasta, etiqueta: etiqueta };
+}
+function bibResumen(D, rango) {
+  var antes = D.filas.filter(function(f) { return rango.desde && f.fecha < rango.desde; });
+  var dentro = D.filas.filter(function(f) { return (!rango.desde || f.fecha >= rango.desde) && (!rango.hasta || f.fecha <= rango.hasta); });
+  var saldoInicio = antes.length ? antes[antes.length - 1].saldo : D.saldoInicial;
+  var saldoFin = dentro.length ? dentro[dentro.length - 1].saldo : saldoInicio;
+  var r = { dentro: dentro, saldoInicio: saldoInicio, saldoFin: saldoFin, entregadas: 0, entregas: 0, ingresos: 0, devoluciones: 0, ultima: null, porTipo: {}, porDistrito: {} };
+  dentro.forEach(function(f) {
+    if(f.esEntrega) {
+      r.entregadas += f.cant; r.entregas++;
+      r.porTipo[f.tipo] = r.porTipo[f.tipo] || { n: 0, u: 0 }; r.porTipo[f.tipo].n++; r.porTipo[f.tipo].u += f.cant;
+      var dn = (f.distrito || 'Sin distrito');
+      var o = r.porDistrito[dn] || (r.porDistrito[dn] = { n: 0, u: 0, ultima: null });
+      o.n++; o.u += f.cant; if(!o.ultima || f.fecha > o.ultima) o.ultima = f.fecha;
+      if(!r.ultima || f.fecha > r.ultima) r.ultima = f.fecha;
+    } else if(f.esDevol) r.devoluciones += f.cant;
+    else r.ingresos += f.cant;
+  });
+  return r;
+}
+function renderInformeBiblias() {
+  var cont = document.getElementById('bibInfoTarjetas'); if(!cont) return;
+  var D = bibDatos();
+  var sel = document.getElementById('bibPeriodo');
+  if(sel) {
+    var anios = bibAniosDisponibles(D.filas), firma = anios.join(',');
+    if(sel.getAttribute('data-firma') !== firma) {
+      var actual = sel.value || ('y' + new Date().getFullYear());
+      sel.innerHTML = anios.map(function(a) { return '<option value="y' + a + '">Año ' + a + '</option>'; }).join('') + '<option value="todo">Todo el historial</option>';
+      sel.value = actual; if(sel.value !== actual) sel.value = 'y' + anios[0];
+      sel.setAttribute('data-firma', firma);
+    }
+  }
+  var R = bibResumen(D, bibRango());
+  var minimo = D.item ? (Number(D.item.minimo) || 0) : 0;
+  var bajo = D.stock !== null && D.stock < minimo;
+  function tarjeta(titulo, valor, sub, color) {
+    return '<div style="background:var(--navy3);border-radius:var(--r2);padding:12px 14px"><div style="font-size:11px;color:var(--t2)">' + titulo + '</div>' +
+      '<div style="font-size:24px;font-weight:700;color:' + (color || 'var(--t1)') + '">' + valor + '</div><div style="font-size:11px;color:var(--t2)">' + sub + '</div></div>';
+  }
+  cont.innerHTML =
+    tarjeta('Biblias en bodega', D.stock === null ? '—' : D.stock.toLocaleString('es-CO'), D.item ? (bajo ? 'por debajo del mínimo (' + minimo + ')' : 'según el inventario') : 'no existe "Biblias" en el inventario', bajo ? 'var(--red)' : 'var(--teal)') +
+    tarjeta('Entregadas en el período', R.entregadas.toLocaleString('es-CO'), R.entregas + ' entrega' + (R.entregas === 1 ? '' : 's'), 'var(--gold)') +
+    tarjeta('Ingresaron en el período', R.ingresos.toLocaleString('es-CO'), 'a la bodega', 'var(--green)') +
+    tarjeta('Última entrega', R.ultima ? R.ultima.toLocaleDateString('es-CO') : '—', R.ultima ? 'en este período' : 'sin entregas en este período');
+}
+async function descargarInformeBiblias() {
+  if(typeof ExcelJS === 'undefined') { toast('No se pudo cargar el generador de Excel, intenta de nuevo', 'err'); return; }
+  var D = bibDatos();
+  if(!D.filas.length) { toast('Todavía no hay movimientos de Biblias para el informe', 'warn'); return; }
+  var rango = bibRango(), R = bibResumen(D, rango);
+  var btn = document.querySelector('[onclick="descargarInformeBiblias()"]');
+  if(btn) { btn.textContent = 'Generando…'; btn.disabled = true; }
+  try {
+    var NAVY = 'FF0F2B3C', TEAL = 'FF3A8FA3', GRIS = 'FFF1F4F7';
+    var wb = new ExcelJS.Workbook(); wb.creator = 'AsoBodex';
+    function encabezado(ws, fila, textos) {
+      var r = ws.getRow(fila);
+      textos.forEach(function(t, i) {
+        var c = r.getCell(i + 1); c.value = t; c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }; c.alignment = { vertical: 'middle', wrapText: true };
+      });
+      r.height = 22;
+    }
+    // ── Hoja 1: Resumen ──
+    var ws1 = wb.addWorksheet('Resumen', { views: [{ showGridLines: false }] });
+    ws1.columns = [{ width: 46 }, { width: 18 }, { width: 18 }];
+    try {
+      var resp = await fetch('https://iglesiaadventista-cucuta.github.io/asobodex/logo_iglesia.jpeg');
+      var buf = await resp.arrayBuffer();
+      ws1.addImage(wb.addImage({ buffer: buf, extension: 'jpeg' }), { tl: { col: 0, row: 0 }, ext: { width: 50, height: 50 } });
+    } catch(e) { console.warn('Sin logo en el informe:', e); }
+    ws1.getCell('B1').value = ''; ws1.mergeCells('B1:C1');
+    ws1.getRow(1).height = 30;
+    ws1.getCell('A3').value = 'Informe de Biblias entregadas'; ws1.getCell('A3').font = { size: 16, bold: true, color: { argb: NAVY } };
+    ws1.getCell('A4').value = 'Asociación del Noreste Colombiano — AsoBodex'; ws1.getCell('A4').font = { size: 10, italic: true, color: { argb: TEAL } };
+    ws1.getCell('A5').value = 'Período: ' + rango.etiqueta; ws1.getCell('A5').font = { bold: true };
+    ws1.getCell('A6').value = 'Generado el ' + new Date().toLocaleString('es-CO') + (STATE.user ? ' por ' + STATE.user.nombre : '');
+    ws1.getCell('A6').font = { size: 9, color: { argb: 'FF7A8794' } };
+    encabezado(ws1, 8, ['¿Cuántas Biblias?', 'Cantidad', '']);
+    var lineas = [
+      ['Biblias al comenzar el período', R.saldoInicio, false],
+      ['+ Ingresaron a la bodega', R.ingresos, false],
+      ['+ Devueltas (se corrigió una entrega)', R.devoluciones, false],
+      ['− Entregadas', R.entregadas, false],
+      ['= Biblias que quedaban al final del período', R.saldoFin, true],
+      ['Biblias en bodega HOY (según el inventario)', D.stock, true]
+    ];
+    lineas.forEach(function(l, i) {
+      var r = ws1.getRow(9 + i); r.getCell(1).value = l[0]; r.getCell(2).value = l[1] === null ? '—' : l[1];
+      r.getCell(2).numFmt = '#,##0'; r.getCell(2).alignment = { horizontal: 'right' };
+      if(l[2]) { r.getCell(1).font = { bold: true }; r.getCell(2).font = { bold: true, color: { argb: NAVY } }; r.getCell(1).fill = r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GRIS } }; }
+    });
+    var fila = 16;
+    ws1.getCell('A' + fila).value = 'Entregas del período por tipo'; ws1.getCell('A' + fila).font = { bold: true, color: { argb: NAVY } }; fila++;
+    encabezado(ws1, fila, ['Tipo', 'Entregas', 'Biblias']); fila++;
+    var tipos = Object.keys(R.porTipo);
+    if(!tipos.length) { ws1.getCell('A' + fila).value = 'Sin entregas en este período'; ws1.getCell('A' + fila).font = { italic: true, color: { argb: 'FF7A8794' } }; fila++; }
+    tipos.forEach(function(t) {
+      var r = ws1.getRow(fila++); r.getCell(1).value = t; r.getCell(2).value = R.porTipo[t].n; r.getCell(3).value = R.porTipo[t].u; r.getCell(3).numFmt = '#,##0';
+    });
+    ws1.getCell('A' + (fila + 1)).value = 'El saldo se calcula con los movimientos registrados en el sistema. Si alguien corrigió la cantidad de Biblias a mano en el inventario, puede haber diferencia.';
+    ws1.getCell('A' + (fila + 1)).font = { size: 9, italic: true, color: { argb: 'FF7A8794' } };
+    ws1.mergeCells('A' + (fila + 1) + ':C' + (fila + 2)); ws1.getCell('A' + (fila + 1)).alignment = { wrapText: true, vertical: 'top' };
+
+    // ── Hoja 2: Movimientos ──
+    var ws2 = wb.addWorksheet('Movimientos', { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws2.columns = [{ width: 12 }, { width: 8 }, { width: 30 }, { width: 24 }, { width: 34 }, { width: 11 }, { width: 24 }, { width: 46 }, { width: 11 }, { width: 11 }];
+    encabezado(ws2, 1, ['Fecha', 'Hora', 'Movimiento', 'Distrito / destino', 'Recibió', 'Cantidad', 'Lo despachó / registró', 'Detalle', 'Guía', 'Saldo después']);
+    R.dentro.forEach(function(f, i) {
+      var r = ws2.getRow(i + 2);
+      r.getCell(1).value = f.fecha; r.getCell(1).numFmt = 'dd/mm/yyyy';
+      r.getCell(2).value = f.fecha.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+      r.getCell(3).value = f.tipo; r.getCell(4).value = f.distrito; r.getCell(5).value = f.recibe;
+      r.getCell(6).value = f.signo * f.cant; r.getCell(6).numFmt = '+#,##0;-#,##0';
+      r.getCell(6).font = { bold: true, color: { argb: f.signo > 0 ? 'FF1E8449' : 'FFC0392B' } };
+      r.getCell(7).value = f.quien; r.getCell(8).value = f.detalle; r.getCell(8).alignment = { wrapText: true, vertical: 'top' };
+      if(f.guia) r.getCell(9).value = { text: 'Ver guía', hyperlink: f.guia };
+      r.getCell(10).value = f.saldo === null ? '' : f.saldo; r.getCell(10).numFmt = '#,##0';
+    });
+    if(R.dentro.length) ws2.autoFilter = { from: 'A1', to: 'J1' };
+    else { ws2.getCell('A2').value = 'Sin movimientos de Biblias en este período'; ws2.getCell('A2').font = { italic: true }; }
+
+    // ── Hoja 3: Por distrito ──
+    var ws3 = wb.addWorksheet('Por distrito', { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws3.columns = [{ width: 30 }, { width: 12 }, { width: 16 }, { width: 18 }];
+    encabezado(ws3, 1, ['Distrito', 'Entregas', 'Biblias entregadas', 'Última entrega']);
+    var dists = Object.keys(R.porDistrito).sort(function(a, b) { return R.porDistrito[b].u - R.porDistrito[a].u; });
+    dists.forEach(function(dn, i) {
+      var o = R.porDistrito[dn], r = ws3.getRow(i + 2);
+      r.getCell(1).value = dn; r.getCell(2).value = o.n; r.getCell(3).value = o.u; r.getCell(3).numFmt = '#,##0';
+      r.getCell(4).value = o.ultima; r.getCell(4).numFmt = 'dd/mm/yyyy';
+    });
+    var tr = ws3.getRow(dists.length + 2);
+    tr.getCell(1).value = 'TOTAL'; tr.getCell(2).value = R.entregas; tr.getCell(3).value = R.entregadas; tr.getCell(3).numFmt = '#,##0';
+    [1, 2, 3, 4].forEach(function(c) { tr.getCell(c).font = { bold: true }; tr.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GRIS } }; });
+
+    var buffer = await wb.xlsx.writeBuffer();
+    var blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = 'informe_biblias_' + fechaLocalISO(new Date()) + '.xlsx';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    toast('✓ Informe de Biblias descargado');
+  } catch(e) {
+    toast('Error generando el informe: ' + e.message, 'err'); console.error(e);
+  } finally {
+    if(btn) { btn.textContent = '📥 Descargar informe en Excel'; btn.disabled = false; }
+  }
 }
 
 function renderBiblias() {

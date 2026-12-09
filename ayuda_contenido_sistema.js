@@ -91,6 +91,8 @@ window.AYUDA_CONTENIDO = window.AYUDA_CONTENIDO || {};
         r: 'Sí. Antes de autorizar, cambia la cantidad en la solicitud. Queda guardada la cantidad original y la que autorizaste.' },
       { p: '¿Cómo rechazo una solicitud de Biblias?', k: 'rechazar rechazo no autorizar biblias motivo',
         r: 'Toca <b>Rechazar</b> y escribe el <b>motivo</b>: se incluye en el correo que le llega al pastor.' },
+      { p: '¿Cómo saco el informe de Biblias entregadas?', k: 'informe reporte excel biblias entregadas quedan saldo cuantas despachadas fecha quien despacho',
+        r: 'Entra a <b>📖 Biblias</b>: arriba está el <b>Informe de Biblias entregadas</b>. Escoge el <b>período</b> (un año o todo el historial) o pon fechas en <b>Desde / Hasta</b> y toca <b>📥 Descargar informe en Excel</b>.<br>El Excel trae: <b>Resumen</b> (cuántas había, cuántas entraron, cuántas se entregaron y cuántas quedan), <b>Movimientos</b> (cada entrega con fecha, distrito, quién la despachó, detalle y el saldo) y <b>Por distrito</b>.' },
       { p: '¿Dónde veo las decisiones que ya tomé?', k: 'decisiones recientes historial anteriores autorizadas rechazadas',
         r: 'En <b>📖 Biblias</b>, abajo, despliega <b>"Ver decisiones recientes"</b>.' },
       { p: '¿Cómo entrego Biblias directo a un distrito?', k: 'distribuir distribucion entregar entrega biblias distrito directo registrar',
