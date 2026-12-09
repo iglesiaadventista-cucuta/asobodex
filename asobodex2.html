@@ -2966,7 +2966,7 @@ function renderSols() {
 // mismo mecanismo de rechazo por ítem que ya usa el administrador
 // (item.rechazado / item.motivoRechazo), así que Solicitudes lo refleja solo.
 function itemBiblia(r) {
-  return (r.items||[]).find(function(it){ return it.nombre === 'Biblias'; });
+  return (r.items||[]).find(function(it){ return esBiblia(it.nombre); });
 }
 // Solo pedidos todavía accionables (no tiene caso "autorizar" algo que ya se
 // entregó o se rechazó por completo — el inventario de esos ya quedó resuelto).
@@ -2995,13 +2995,13 @@ function pedidosBibliaDecididos() {
 
 // Insignia corta para el tag del material en la tarjeta de Solicitudes
 function bibliaBadgeCorto(item) {
-  if(item.nombre !== 'Biblias') return '';
+  if(!esBiblia(item.nombre)) return '';
   if(!item.secretaria) return ' ⏳';
   return item.secretaria.estado === 'aprobado' ? ' ✅' : ' 🚫';
 }
 // Insignia completa dentro del detalle de la solicitud (la ve el administrador)
 function bibliaBadgeLargo(it) {
-  if(it.nombre !== 'Biblias') return '';
+  if(!esBiblia(it.nombre)) return '';
   if(!it.secretaria) {
     return '<div style="margin-top:8px;padding:8px 10px;background:rgba(245,166,35,.12);border-radius:var(--r);font-size:11px;color:var(--amber)">⏳ Pendiente de autorización de Secretaría</div>';
   }
@@ -3036,7 +3036,7 @@ function bibDatos() {
   var filas = [];
   (STATE.movements || []).forEach(function(m, i) {
     var k = claveNombreInv(m.material || '');
-    if(k !== kB && k !== kB2 && k !== kI) return;
+    if(!esBiblia(m.material) && k !== kI) return;
     var cant = Number(m.cantidad) || 0;
     if(!cant || !m.fecha) return;
     var tipo, signo = -1, esEntrega = true, esDevol = false, esIngreso = false;
@@ -3089,10 +3089,10 @@ function bibResumen(D, rango) {
   var dentro = D.filas.filter(function(f) { return (!rango.desde || f.fecha >= rango.desde) && (!rango.hasta || f.fecha <= rango.hasta); });
   var saldoInicio = antes.length ? antes[antes.length - 1].saldo : D.saldoInicial;
   var saldoFin = dentro.length ? dentro[dentro.length - 1].saldo : saldoInicio;
-  var r = { dentro: dentro, saldoInicio: saldoInicio, saldoFin: saldoFin, entregadas: 0, entregas: 0, ingresos: 0, devoluciones: 0, ultima: null, porTipo: {}, porDistrito: {} };
+  var r = { sinDescuento: 0, dentro: dentro, saldoInicio: saldoInicio, saldoFin: saldoFin, entregadas: 0, entregas: 0, ingresos: 0, devoluciones: 0, ultima: null, porTipo: {}, porDistrito: {} };
   dentro.forEach(function(f) {
     if(f.esEntrega) {
-      r.entregadas += f.cant; r.entregas++;
+      r.entregadas += f.cant; r.entregas++; if(!f.afectaStock) r.sinDescuento += f.cant;
       r.porTipo[f.tipo] = r.porTipo[f.tipo] || { n: 0, u: 0 }; r.porTipo[f.tipo].n++; r.porTipo[f.tipo].u += f.cant;
       var dn = (f.distrito || 'Sin distrito');
       var o = r.porDistrito[dn] || (r.porDistrito[dn] = { n: 0, u: 0, ultima: null, quienes: {} });
@@ -3168,6 +3168,7 @@ async function descargarInformeBiblias() {
       ['+ Ingresaron a la bodega', R.ingresos, false],
       ['+ Devueltas (se corrigió una entrega)', R.devoluciones, false],
       ['− Entregadas', R.entregadas, false],
+      ['   (de las entregadas, cuántas NO se descontaron del inventario)', R.sinDescuento, false],
       ['= Biblias que quedaban al final del período', R.saldoFin, true],
       ['Biblias en bodega HOY (según el inventario)', D.stock, true]
     ];
@@ -3176,7 +3177,7 @@ async function descargarInformeBiblias() {
       r.getCell(2).numFmt = '#,##0'; r.getCell(2).alignment = { horizontal: 'right' };
       if(l[2]) { r.getCell(1).font = { bold: true }; r.getCell(2).font = { bold: true, color: { argb: NAVY } }; r.getCell(1).fill = r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GRIS } }; }
     });
-    var fila = 16;
+    var fila = 17;
     ws1.getCell('A' + fila).value = 'Entregas del período por tipo'; ws1.getCell('A' + fila).font = { bold: true, color: { argb: NAVY } }; fila++;
     encabezado(ws1, fila, ['Tipo', 'Entregas', 'Biblias']); fila++;
     var tipos = Object.keys(R.porTipo);
@@ -3274,7 +3275,7 @@ async function autorizarBiblia(pedidoId) {
   if(!permisosDe(STATE.user).autorizarBiblias) { toast('No tienes permiso para esto','err'); return; }
   var r = STATE.requests.find(function(x){ return x.id===pedidoId; });
   if(!r) return;
-  var idx = (r.items||[]).findIndex(function(x){ return x.nombre==='Biblias'; });
+  var idx = (r.items||[]).findIndex(function(x){ return esBiblia(x.nombre); });
   if(idx===-1) return;
   var input = document.getElementById('bibCant_'+pedidoId);
   var cant = input ? (parseInt(input.value)||0) : r.items[idx].cantidad;
@@ -3307,7 +3308,7 @@ async function rechazarBiblia(pedidoId) {
   if(!permisosDe(STATE.user).autorizarBiblias) { toast('No tienes permiso para esto','err'); return; }
   var r = STATE.requests.find(function(x){ return x.id===pedidoId; });
   if(!r) return;
-  var idx = (r.items||[]).findIndex(function(x){ return x.nombre==='Biblias'; });
+  var idx = (r.items||[]).findIndex(function(x){ return esBiblia(x.nombre); });
   if(idx===-1) return;
   var motivo = prompt('¿Por qué se rechaza la solicitud de Biblias? (se incluye en el correo al pastor)');
   if(motivo === null) return;
@@ -3718,7 +3719,7 @@ async function enviarConGuia(btn) {
           guiaUrl: guiaUrl || '',
           fecha:st()
         });
-        if(pedItem.nombre === 'Biblias') {
+        if(esBiblia(pedItem.nombre)) {
           await descontarCertificadosPorBiblias(pedItem.cantidad, {distrito:r.distrito, responsable:STATE.user?STATE.user.nombre:'Admin', recibe:r.pastor+' — '+r.distrito});
         }
         var nombreSinTildes = pedItem.nombre.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -4429,8 +4430,11 @@ const AUXILIAR_EMAIL = 'auxiliar@asonoreste.org';
 // ("Arqueo de Caja" vs "ARQUEO DE CAJA", "Talonario de Diáconos" vs "TALONARIO DE
 // DIACONOS") y por eso no se descontaba el stock ni se generaba el cobro. Se busca:
 // 1) nombre exacto, 2) igual sin mayúsculas/tildes, 3) equivalencias acordadas.
+// "Biblias" y "Biblias - bautismales" son el mismo material (el inventario se renombró y los pedidos viejos conservan el nombre anterior)
+function esBiblia(nombre) { var k = claveNombreInv(nombre); return k === 'biblias' || k === 'biblias bautismales'; }
 var ALIAS_INVENTARIO = {
   'biblias': 'Biblias - bautismales',
+  'biblias bautismales': 'Biblias',
   'talonario de fondos confiados': 'LIBRETA DE FONDOS CONFIADOS',
   'sobres de diezmos de ninos': 'SOBRES DE NIÑOS',
   'hogar y familia': 'Camino al hogar - Curso para familia'
