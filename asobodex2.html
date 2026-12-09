@@ -1999,14 +1999,15 @@ async function doLogin() {
   try {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js");
     const { getAuth, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js");
-    const { getFirestore, collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, serverTimestamp, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
+    const { getFirestore, collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, serverTimestamp, getDoc, setDoc, increment } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
     const fbapp = initializeApp(FIREBASE_CONFIG);
     const auth  = getAuth(fbapp);
     window._fbAuth = auth;
     const db    = getFirestore(fbapp);
     window._db  = db;
     window._serverTimestamp = serverTimestamp;
-    window._fbOps = { collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, getDoc, setDoc };
+    // increment: sumar/restar stock en el servidor (si dos personas mueven el mismo material a la vez, no se pisan)
+    window._fbOps = { collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, getDoc, setDoc, increment };
     const cred = await signInWithEmailAndPassword(auth, email, pass);
     const uid  = cred.user.uid;
     const userData = ROLES[uid] || { nombre: email, role: 'reader' };
@@ -2785,7 +2786,7 @@ function exportarIngresosAnio() {
     return {
       'Material': i.nombre, 'Departamento': i.departamento || '',
       ['Unidades que ingresaron en ' + anio]: o.u, 'Veces que ingresó': o.n,
-      'Último ingreso del año': o.ultimo ? o.ultimo.toISOString().slice(0, 10) : '',
+      'Último ingreso del año': o.ultimo ? fechaLocalISO(o.ultimo) : '',
       'Stock actual': i.cantidad
     };
   });
@@ -3287,7 +3288,7 @@ async function vincularOtrosMaterial(btn) {
       pedirRefrescoSol(pedidoId);
       var st = window._serverTimestamp;
       var nuevaCant = item.cantidad - cantidad;
-      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: nuevaCant});
+      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: sumarStock(-cantidad, nuevaCant)});
 
       await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
         tipo:'despacho', material:item.nombre, cantidad:cantidad,
@@ -4144,7 +4145,7 @@ async function descontarCertificadosPorBiblias(cantidadBiblias, contexto) {
   if(aDescontar <= 0) { toast('⚠️ No quedan Certificados de Bautismo para descontar (se pidieron '+cantidadBiblias+' Biblias)','warn'); return; }
 
   try {
-    await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',cert.id), {cantidad: cert.cantidad - aDescontar});
+    await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',cert.id), {cantidad: sumarStock(-aDescontar, cert.cantidad - aDescontar)});
     await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
       tipo:'despacho', material:cert.nombre, cantidad:aDescontar,
       departamento:cert.departamento, responsable:(contexto&&contexto.responsable)||(STATE.user?STATE.user.nombre:'Admin'),
@@ -4732,7 +4733,7 @@ function exportarBalanceTes() {
       'Unidades enviadas sin pedido': d.directas, 'Valor del material enviado': Math.round(d.valor), 'Gasto de envío': Math.round(d.gasto),
       'Envío por unidad': d.enviadas ? Math.round(d.gasto / d.enviadas) : 0, 'Por cobrar': Math.round(d.cobrar), 'Ya cobrado': Math.round(d.cobrado),
       'Lo más pedido': _balTop(d, 3).map(function(m){ return m[0] + ' (' + m[1] + ')'; }).join(' · '),
-      'Último pedido': d.ultimo ? d.ultimo.toISOString().slice(0, 10) : ''
+      'Último pedido': d.ultimo ? fechaLocalISO(d.ultimo) : ''
     };
     meses.forEach(function(m, i){ f['Envío ' + m] = Math.round(d.gastoMes[i]); });
     return f;
@@ -4753,7 +4754,7 @@ function exportarBalance() {
       'Distrito': d.nombre, 'Pedidos': d.pedidos, 'Pedidos entregados': d.entregados, 'Unidades pedidas': d.unidades,
       'Unidades enviadas sin pedido': d.directas, 'Gasto de envío': Math.round(d.gasto), 'Por cobrar': Math.round(d.cobrar), 'Ya cobrado': Math.round(d.cobrado),
       'Lo más pedido': _balTop(d, 3).map(function(m){ return m[0] + ' (' + m[1] + ')'; }).join(' · '),
-      'Último pedido': d.ultimo ? d.ultimo.toISOString().slice(0, 10) : ''
+      'Último pedido': d.ultimo ? fechaLocalISO(d.ultimo) : ''
     };
   });
   var ws = XLSX.utils.json_to_sheet(filas);
@@ -4771,7 +4772,7 @@ function renderCobros() {
   poblarDistritoCobro();
   poblarPastoresCobro();
   var fechaInput = document.getElementById('cbFecha');
-  if(fechaInput && !fechaInput.value) fechaInput.value = new Date().toISOString().slice(0,10);
+  if(fechaInput && !fechaInput.value) fechaInput.value = fechaLocalISO(new Date());
 
   var res = calcularCobrosResumen();
   contResumen.innerHTML =
@@ -5843,6 +5844,9 @@ var _audLimite = 100;
 // Los pedidos los puede crear cualquiera desde el formulario público, así que su texto no es de fiar.
 // Antes de usarlo en pantalla se neutralizan los caracteres que permiten meter código (< > " ' `) y se descartan
 // documentos con un id raro (el id se usa dentro de botones). No cambia nada para nombres y textos normales.
+// Fecha AAAA-MM-DD en hora local (toISOString usa hora UTC: en Colombia, después de las 7 pm daría el día siguiente)
+function fechaLocalISO(d) { d = d || new Date(); var m = d.getMonth() + 1, dia = d.getDate(); return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dia < 10 ? '0' : '') + dia; }
+function sumarStock(delta, respaldo) { return (window._fbOps && window._fbOps.increment) ? window._fbOps.increment(delta) : respaldo; }
 function limpiarDato(v) {
   if(typeof v === 'string') return v.replace(/</g, '＜').replace(/>/g, '＞').replace(/"/g, '”').replace(/'/g, '’').replace(/`/g, '´');
   if(Array.isArray(v)) return v.map(limpiarDato);
@@ -6930,7 +6934,7 @@ async function registrarDistribucion() {
       for(var matId2 in totalesPorMaterial) {
         var item2 = STATE.items.find(function(i){ return i.id===matId2; });
         var nuevaCant = item2.cantidad - totalesPorMaterial[matId2];
-        await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',matId2), {cantidad: nuevaCant});
+        await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',matId2), {cantidad: sumarStock(-totalesPorMaterial[matId2], nuevaCant)});
       }
 
       // Guardar el registro de distribución con el detalle completo
@@ -7070,7 +7074,7 @@ async function registrarDistribucionBiblias() {
       var st = window._serverTimestamp;
       var detalle = _carritoBD.map(function(c){ return {material:'Biblias', cantidad:c.cantidad, destino:c.destino}; });
 
-      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: item.cantidad - totalCant});
+      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: sumarStock(-totalCant, item.cantidad - totalCant)});
 
       await window._fbOps.addDoc(window._fbOps.collection(window._db,'distribuciones'), {
         responsable: resp, detalle: detalle, totalItems: detalle.length, revisado: false, fecha: st()
@@ -7204,7 +7208,7 @@ function exportarExcelDistPivot() {
   var blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
   var link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'AsoBodex_Distribuciones_Resumen_'+new Date().toISOString().slice(0,10)+'.csv';
+  link.download = 'AsoBodex_Distribuciones_Resumen_'+fechaLocalISO(new Date())+'.csv';
   link.click();
   toast('Excel resumen exportado');
 }
@@ -7272,7 +7276,7 @@ async function eliminarDistribucionItem(distId, idx) {
     // Devolver la cantidad al inventario
     var item = STATE.items.find(function(i){ return i.nombre===it.material; });
     if(item) {
-      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: item.cantidad + it.cantidad});
+      await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: sumarStock(it.cantidad, item.cantidad + it.cantidad)});
       await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
         tipo:'ingreso', material:item.nombre, cantidad:it.cantidad,
         departamento:item.departamento, responsable: STATE.user ? STATE.user.nombre : 'Administrador', distrito:it.destino||'',
@@ -7313,7 +7317,7 @@ function exportarExcelDist() {
   var blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
   var link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'AsoBodex_Distribuciones_'+new Date().toISOString().slice(0,10)+'.csv';
+  link.download = 'AsoBodex_Distribuciones_'+fechaLocalISO(new Date())+'.csv';
   link.click();
   toast('Excel exportado ('+filas.length+' registros)');
 }
@@ -7481,7 +7485,7 @@ async function registrarDespacho() {
       for(var matId2 in totalesPorMaterial) {
         var item2 = STATE.items.find(function(i){ return i.id===matId2; });
         var nuevaCant = item2.cantidad - totalesPorMaterial[matId2];
-        await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',matId2), {cantidad: nuevaCant});
+        await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',matId2), {cantidad: sumarStock(-totalesPorMaterial[matId2], nuevaCant)});
         await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
           tipo:'despacho', material:item2.nombre, cantidad:totalesPorMaterial[matId2],
           departamento:item2.departamento, responsable:resp, recibe:recibe, distrito:extraerDistrito(recibe),
@@ -7671,7 +7675,7 @@ async function saveAddStock() {
   try {
     if(window._db && window._fbOps) {
       var st = window._serverTimestamp;
-      var datosMaterial = {cantidad: nuevaCant};
+      var datosMaterial = {cantidad: sumarStock(cant, nuevaCant)};
       if(precio>0) datosMaterial.precio = precio;
       await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',id), datosMaterial);
       var datosMovimiento = {
@@ -8237,7 +8241,7 @@ async function enviarEnvioOcasional() {
 
         if(item) {
           var nuevaCant = item.cantidad - c.cantidad;
-          await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: nuevaCant});
+          await window._fbOps.updateDoc(window._fbOps.doc(window._db,'materiales',item.id), {cantidad: sumarStock(-c.cantidad, nuevaCant)});
         }
 
         await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), {
@@ -8428,7 +8432,7 @@ function exportarExcel() {
   var blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
   var link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'AsoBodex_Historial_'+new Date().toISOString().slice(0,10)+'.csv';
+  link.download = 'AsoBodex_Historial_'+fechaLocalISO(new Date())+'.csv';
   link.click();
   toast('Excel exportado ('+movs.length+' registros)');
 }
