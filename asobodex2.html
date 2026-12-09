@@ -2652,18 +2652,19 @@ function verFotoCompleta(url) {
 // Suma, por material, lo que entró a bodega en un año (compras, registro inicial, stock agregado).
 // Las correcciones (cuando se elimina una distribución y el stock vuelve) NO cuentan como ingreso.
 function _nombreMat(n) { return String(n || '').trim().toLowerCase(); }
+function anioMov(m) { return Number(m.anioContable) || m.fecha.getFullYear(); }   // año al que cuenta (el admin lo puede corregir)
 function _esIngresoReal(m) {
   return m && m.tipo === 'ingreso' && String(m.nota || '').indexOf('Corrección') !== 0 && m.fecha && Number(m.cantidad) > 0;
 }
 function aniosConIngresos() {
   var set = {}; set[new Date().getFullYear()] = 1;
-  (STATE.movements || []).forEach(function(m) { if(_esIngresoReal(m)) set[m.fecha.getFullYear()] = 1; });
+  (STATE.movements || []).forEach(function(m) { if(_esIngresoReal(m)) set[anioMov(m)] = 1; });
   return Object.keys(set).map(Number).sort(function(a, b) { return b - a; });
 }
 function ingresosDelAnio(anio) {
   var por = {};
   (STATE.movements || []).forEach(function(m) {
-    if(!_esIngresoReal(m) || m.fecha.getFullYear() !== anio) return;
+    if(!_esIngresoReal(m) || anioMov(m) !== anio) return;
     var k = _nombreMat(m.material);
     var o = por[k] || (por[k] = { u: 0, n: 0, ultimo: null });
     o.u += Number(m.cantidad); o.n++;
@@ -3457,6 +3458,38 @@ function obsMov(x) {
 }
 function movFueraDeInventario(x) { return x.tipo === 'envio_ocasional' && /material no está en inventario/.test(x.nota || ''); }
 
+// En los ingresos: muestra el año al que cuentan y, si eres admin, deja corregirlo.
+function celdaAnioIngreso(x) {
+  if(!_esIngresoReal(x)) return '';
+  var a = anioMov(x), distinto = a !== x.fecha.getFullYear();
+  var esA = STATE.user && STATE.user.role === 'admin';
+  if(!distinto && !esA) return '';
+  return '<div style="font-family:var(--font,inherit);font-weight:500;font-size:10px;margin-top:3px;white-space:nowrap;color:' + (distinto ? 'var(--amber)' : 'var(--t3,var(--t2))') + '">' +
+    (distinto ? '📅 cuenta para ' + a : '') +
+    (esA ? ' <a href="#" style="color:var(--teal);text-decoration:underline" onclick="cambiarAnioIngreso(\'' + x.id + '\');return false" title="Cambiar el año al que cuenta este ingreso">' + (distinto ? 'cambiar' : '📅 año') + '</a>' : '') +
+    '</div>';
+}
+async function cambiarAnioIngreso(id) {
+  var x = (STATE.movements || []).find(function(m) { return m.id === id; });
+  if(!x) return;
+  var actual = anioMov(x);
+  var r = prompt('¿Para qué año cuenta este ingreso?\n\n' + x.material + ' · +' + x.cantidad + ' und · registrado el ' + x.fecha.toLocaleDateString('es-CO') +
+    '\n\nEscribe el año (por ejemplo ' + (x.fecha.getFullYear() + 1) + ').\nEl stock NO cambia y la fecha real del ingreso tampoco; solo cambia en qué año se cuenta.', String(actual));
+  if(r === null) return;
+  var a = parseInt(String(r).trim(), 10);
+  if(!(a >= 2000 && a <= 2100)) { toast('Escribe un año válido, por ejemplo ' + (new Date().getFullYear() + 1), 'warn'); return; }
+  if(a === actual) return;
+  try {
+    if(!window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return; }
+    await window._fbOps.updateDoc(window._fbOps.doc(window._db, 'movimientos', id), { anioContable: a });
+    toast('✓ Ese ingreso ahora cuenta para ' + a);
+  } catch(e) {
+    var perm = e && (e.code === 'permission-denied' || /permission/i.test(e.message || ''));
+    toast(perm ? 'Firebase no te deja todavía: falta publicar las reglas nuevas (firestore.rules).' : 'Error: ' + (e.message || e), 'err');
+    console.error(e);
+  }
+}
+
 function renderHist() {
   const q=(document.getElementById('fHBuscar')?.value||'').trim();
   renderCalHist();
@@ -3472,7 +3505,7 @@ function renderHist() {
       '<td style="font-size:11px;color:var(--t2);white-space:nowrap">'+fmtD(x.fecha)+'</td>'+
       '<td><span class="b '+bc+'">'+tl+'</span></td>'+
       '<td style="font-weight:600">'+x.material+(obsMov(x)?'<div style="font-size:11px;font-weight:500;color:var(--t2);margin-top:3px;white-space:normal;max-width:300px">📝 '+escLib(obsMov(x))+'</div>':'')+(movFueraDeInventario(x)?'<div style="font-size:10px;font-weight:600;color:var(--amber);margin-top:2px">fuera de inventario</div>':'')+'</td>'+
-      '<td style="color:'+cl+';font-weight:700;font-family:monospace">'+sg+x.cantidad+'</td>'+
+      '<td style="color:'+cl+';font-weight:700;font-family:monospace">'+sg+x.cantidad+celdaAnioIngreso(x)+'</td>'+
       '<td>'+(x.departamento?dBadge(x.departamento):'<span style="color:var(--t3)">—</span>')+'</td>'+
       '<td style="color:var(--t2)">'+(x.responsable||'')+'</td>'+
       '<td style="color:var(--t2)">'+(x.recibe||'')+'</td>'+

@@ -103,7 +103,13 @@ service cloud.firestore {
     match /movimientos/{id} {
       allow read: if estaLogueado();
       allow create: if puedeEditar();
-      allow update, delete: if false;
+      // Los movimientos no se editan (es el historial). Única excepción: el admin puede corregir
+      // el año al que cuenta un ingreso (campo anioContable), sin tocar nada más.
+      allow update: if esAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anioContable'])
+        && request.resource.data.anioContable is int
+        && request.resource.data.anioContable >= 2000 && request.resource.data.anioContable <= 2100;
+      allow delete: if false;
     }
 
     // ── pedidos: el formulario público del pastor (asobodex_pedidos.html)
