@@ -3017,11 +3017,12 @@ function bibliaBadgeLargo(it) {
 // (restan) e ingresos a bodega (suman). El saldo de cada fila se calcula hacia atrás desde el inventario actual.
 function bibDatos() {
   var item = invPorNombre('Biblias');
-  var kB = claveNombreInv('Biblias'), kI = item ? claveNombreInv(item.nombre) : kB;
+  // Los pastores piden por el link "Biblias - bautismales" y otras veces "Biblias": las dos son el mismo material
+  var kB = claveNombreInv('Biblias'), kB2 = claveNombreInv('Biblias - bautismales'), kI = item ? claveNombreInv(item.nombre) : kB;
   var filas = [];
   (STATE.movements || []).forEach(function(m, i) {
     var k = claveNombreInv(m.material || '');
-    if(k !== kB && k !== kI) return;
+    if(k !== kB && k !== kB2 && k !== kI) return;
     var cant = Number(m.cantidad) || 0;
     if(!cant || !m.fecha) return;
     var tipo, signo = -1, esEntrega = true, esDevol = false, esIngreso = false;
@@ -3036,8 +3037,8 @@ function bibDatos() {
     else if(m.tipo === 'distribucion') tipo = 'Distribución directa';
     else if(m.tipo === 'envio_ocasional') tipo = 'Envío ocasional';
     else tipo = String(m.tipo || 'Movimiento');
-    var afecta = !movFueraDeInventario(m);          // un envío "fuera de inventario" no movió el stock
-    filas.push({ m: m, i: i, fecha: m.fecha, tipo: tipo, signo: signo, cant: cant, esEntrega: esEntrega, esDevol: esDevol, esIngreso: esIngreso,
+    var afecta = !movFueraDeInventario(m) && !/no se descontó stock/.test(m.nota || '');   // si no estaba en inventario, no movió el stock
+    filas.push({ m: m, i: i, mat: m.material || '', afectaStock: afecta, fecha: m.fecha, tipo: tipo, signo: signo, cant: cant, esEntrega: esEntrega, esDevol: esDevol, esIngreso: esIngreso,
       neto: afecta ? signo * cant : 0, distrito: m.distrito || m.departamento || '', recibe: m.recibe || '', quien: m.responsable || '',
       detalle: [obsMov(m), m.nota && obsMov(m) !== m.nota ? m.nota : ''].filter(Boolean).join(' · '), guia: m.guiaUrl || '' });
   });
@@ -3175,8 +3176,8 @@ async function descargarInformeBiblias() {
 
     // ── Hoja 2: Movimientos ──
     var ws2 = wb.addWorksheet('Movimientos', { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws2.columns = [{ width: 12 }, { width: 8 }, { width: 30 }, { width: 24 }, { width: 34 }, { width: 11 }, { width: 24 }, { width: 46 }, { width: 11 }, { width: 11 }];
-    encabezado(ws2, 1, ['Fecha', 'Hora', 'Movimiento', 'Distrito / destino', 'Recibió', 'Cantidad', 'Lo despachó / registró', 'Detalle', 'Guía', 'Saldo después']);
+    ws2.columns = [{ width: 12 }, { width: 8 }, { width: 30 }, { width: 24 }, { width: 34 }, { width: 11 }, { width: 24 }, { width: 46 }, { width: 11 }, { width: 11 }, { width: 24 }];
+    encabezado(ws2, 1, ['Fecha', 'Hora', 'Movimiento', 'Distrito / destino', 'Recibió', 'Cantidad', 'Lo despachó / registró', 'Detalle', 'Guía', 'Saldo después', 'Nombre del material']);
     R.dentro.forEach(function(f, i) {
       var r = ws2.getRow(i + 2);
       r.getCell(1).value = f.fecha; r.getCell(1).numFmt = 'dd/mm/yyyy';
@@ -3187,8 +3188,9 @@ async function descargarInformeBiblias() {
       r.getCell(7).value = f.quien; r.getCell(8).value = f.detalle; r.getCell(8).alignment = { wrapText: true, vertical: 'top' };
       if(f.guia) r.getCell(9).value = { text: 'Ver guía', hyperlink: f.guia };
       r.getCell(10).value = f.saldo === null ? '' : f.saldo; r.getCell(10).numFmt = '#,##0';
+      r.getCell(11).value = f.mat + (f.afectaStock ? '' : ' (no descontó stock)');
     });
-    if(R.dentro.length) ws2.autoFilter = { from: 'A1', to: 'J1' };
+    if(R.dentro.length) ws2.autoFilter = { from: 'A1', to: 'K1' };
     else { ws2.getCell('A2').value = 'Sin movimientos de Biblias en este período'; ws2.getCell('A2').font = { italic: true }; }
 
     // ── Hoja 3: Por distrito ──
