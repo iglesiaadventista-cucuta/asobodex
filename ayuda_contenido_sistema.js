@@ -9,10 +9,10 @@ window.AYUDA_CONTENIDO = window.AYUDA_CONTENIDO || {};
   var comunes = [
     { p: '¿Cómo cambio mi clave?',
       k: 'clave contrasena password cambiar cambio olvide seguridad',
-      r: 'Toca el botón <b>🔑</b> que está arriba a la derecha, junto a "Salir", escribe tu clave nueva y guarda. Te recomiendo cambiarla la primera vez que entres.' },
+      r: 'Toca el botón <b>🔑</b> que está abajo en el menú de la izquierda, junto a "Salir" (en el celular, abre primero el menú con el botón <b>☰</b> de arriba), escribe tu clave nueva y guarda. Te recomiendo cambiarla la primera vez que entres.' },
     { p: '¿Cómo cierro sesión?',
       k: 'salir cerrar sesion logout desconectar',
-      r: 'Toca <b>Salir</b>, arriba a la derecha. Hazlo siempre que uses un computador o celular que no sea tuyo.' },
+      r: 'Toca <b>Salir</b>, abajo en el menú de la izquierda (en el celular, abre primero el menú con el botón <b>☰</b> de arriba). Hazlo siempre que uses un computador o celular que no sea tuyo.' },
     { p: 'No veo una pestaña que otros sí ven',
       k: 'pestana pestanas menu falta no veo no aparece permiso permisos otro usuario',
       r: 'Cada usuario ve <b>solo las pantallas de su perfil</b>, para que sea más fácil y seguro. Si necesitas algo que no ves, pídeselo al administrador.' }
