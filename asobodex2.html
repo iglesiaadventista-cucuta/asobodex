@@ -613,6 +613,7 @@ body.sin-fondo #toast,body.sin-fondo .ad-tip{background:var(--navy2);backdrop-fi
     <select class="fc" id="rFormMat"><option value="">— No, solo inventario —</option><option value="Talonario de Diáconos">Talonario de Diáconos</option><option value="Envío Mensual de Fondos Distritales">Envío Mensual de Fondos Distritales</option><option value="Arqueo de Caja">Arqueo de Caja</option><option value="Orden de Culto">Orden de Culto</option><option value="Resumen Mensual de Fondos">Resumen Mensual de Fondos</option><option value="Talonario de Caja Menor">Talonario de Caja Menor</option><option value="Talonario de Fondos Confiados">Talonario de Fondos Confiados</option><option value="Sobres de Diezmos">Sobres de Diezmos</option><option value="Fe de Jesús">Fe de Jesús</option><option value="Quiero Vivir Sano">Quiero Vivir Sano</option><option value="Joven a Joven">Joven a Joven</option><option value="Hogar y Familia">Hogar y Familia</option><option value="Tiras de Bautismo">Tiras de Bautismo</option><option value="Certificados de Bautismo">Certificados de Bautismo</option><option value="Material de Salud">Material de Salud</option><option value="Yo Creo">Yo Creo</option><option value="Sobres de Diezmos de Niños">Sobres de Diezmos de Niños</option><option value="Biblias">Biblias</option></select>
     <div style="font-size:11px;color:var(--t2);margin-top:6px">Si eliges uno, la foto de este material se muestra en el formulario de pastores — aunque el nombre del inventario sea distinto.</div>
   </div>
+            <div class="fg"><label>¿Para qué año es este ingreso?</label><select class="fc" id="rAnio"></select><div style="font-size:11px;color:var(--t2);margin-top:6px">Si es material que compraste ahora pero es para el año que viene, elige el año siguiente. El stock se suma igual; solo cambia en qué año se cuenta.</div></div>
             <div class="fg"><label>Notas adicionales</label><textarea class="fc" id="rNota" placeholder="Información adicional sobre este material..."></textarea></div>
             <button class="btn bpri" style="width:100%" onclick="registrarMaterial()">✓ Registrar material</button>
           </div></div>
@@ -1538,6 +1539,7 @@ body.sin-fondo #toast,body.sin-fondo .ad-tip{background:var(--navy2);backdrop-fi
   <div class="fg"><label>Responsable</label><input type="text" class="fc" id="asResp" placeholder="¿Quién registra el ingreso?"></div>
   <div class="fg"><label>Precio de compra por unidad (opcional)</label><input type="number" class="fc" id="asPrecio" min="0" step="0.01" placeholder="$0"></div>
   <div style="font-size:11px;color:var(--t2);margin:-8px 0 12px" id="asPrecioHint">Actualiza el valor de este material en Indicadores de Bodega — déjalo en blanco para no cambiarlo.</div>
+  <div class="fg"><label>¿Para qué año es este ingreso?</label><select class="fc" id="asAnio"></select><div style="font-size:11px;color:var(--t2);margin-top:6px">Si es material que compraste ahora pero es para el año que viene, elige el año siguiente. El stock se suma igual; solo cambia en qué año se cuenta.</div></div>
   <div class="fg"><label>Nota (opcional)</label><input type="text" class="fc" id="asNota" placeholder="Ej: Compra mensual, donación..."></div>
   <div style="background:var(--teal-light);border-radius:var(--r);padding:10px 14px;font-size:12px;color:var(--teal);margin-bottom:8px" id="asPreview">Nuevo total: —</div>
   <div class="mf"><button class="btn" onclick="closeM(&apos;mAddStock&apos;)">Cancelar</button><button class="btn bgrn" id="asSaveBtn" onclick="saveAddStock()">＋ Agregar stock</button></div>
@@ -3679,9 +3681,11 @@ async function registrarMaterial() {
         responsable:STATE.user?STATE.user.nombre:'Admin',
         nota:nota||'Registro inicial', fecha:st()
       };
+      var anioR = anioContableElegido('rAnio'); if(anioR) datosMovimiento.anioContable = anioR;
       if(precio>0) { datosMovimiento.precioUnitario = precio; datosMovimiento.costoTotal = precio*c; }
       await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), datosMovimiento);
-      toast('Material registrado: '+n);
+      toast('Material registrado: '+n + (anioR ? ' (cuenta para ' + anioR + ')' : ''));
+      llenarAnioIngreso('rAnio');
       ['rNom','rCant','rMin','rPrecio','rFoto','rNota'].forEach(function(x){ document.getElementById(x).value=''; });
       document.getElementById('rFotoPreview').innerHTML='';
       document.getElementById('rFormMat').value='';
@@ -7546,7 +7550,26 @@ function reiniciarCajas(campo) {
 function _montarTodasLasCajas() { montarCajas('rCant'); montarCajas('asCant'); }
 if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _montarTodasLasCajas); else _montarTodasLasCajas();
 
+// Selector "¿Para qué año es este ingreso?": año actual (por defecto), el siguiente y el anterior.
+function llenarAnioIngreso(id) {
+  var sel = document.getElementById(id); if(!sel) return;
+  var a = new Date().getFullYear();
+  sel.innerHTML = '<option value="' + a + '">' + a + ' (este año)</option>' +
+    '<option value="' + (a + 1) + '">' + (a + 1) + ' (material del próximo año)</option>' +
+    '<option value="' + (a - 1) + '">' + (a - 1) + ' (año pasado)</option>';
+  sel.value = String(a);
+}
+// Devuelve el año elegido solo si es distinto al año actual (si es el actual no hace falta guardar nada extra).
+function anioContableElegido(id) {
+  var sel = document.getElementById(id); if(!sel) return 0;
+  var v = parseInt(sel.value, 10);
+  return (v && v !== new Date().getFullYear()) ? v : 0;
+}
+function _llenarSelectoresAnio() { llenarAnioIngreso('rAnio'); llenarAnioIngreso('asAnio'); }
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _llenarSelectoresAnio); else _llenarSelectoresAnio();
+
 function openAddStockBtn(btn) {
+  llenarAnioIngreso('asAnio');
   var id = btn.getAttribute('data-id');
   var item = STATE.items.find(function(i){ return i.id===id; });
   if(!item) return;
@@ -7596,9 +7619,10 @@ async function saveAddStock() {
         departamento:item.departamento, responsable:resp, distrito:'',
         nota:nota||'Ingreso desde inventario', fecha:st()
       };
+      var anioC = anioContableElegido('asAnio'); if(anioC) datosMovimiento.anioContable = anioC;
       if(precio>0) { datosMovimiento.precioUnitario = precio; datosMovimiento.costoTotal = precio*cant; }
       await window._fbOps.addDoc(window._fbOps.collection(window._db,'movimientos'), datosMovimiento);
-      toast('✓ '+item.nombre+': '+item.cantidad+' + '+cant+' = '+nuevaCant+' und');
+      toast('✓ '+item.nombre+': '+item.cantidad+' + '+cant+' = '+nuevaCant+' und' + (anioC ? ' (cuenta para ' + anioC + ')' : ''));
       closeM('mAddStock');
     } else {
       toast('Sin conexion a Firebase','err');
