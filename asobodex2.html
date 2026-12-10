@@ -1007,6 +1007,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
       </div>
 
       <div class="panel"><div class="ph"><span class="pt">Resumen por distrito — un distrito, todos sus materiales</span></div>
+        <div id="distPivotInfo" style="padding:10px 16px;font-size:12px;color:var(--t2);border-bottom:1px solid var(--bd)"></div>
         <div class="tw" id="distPivotWrap">
           <table><thead><tr id="distPivotHead"></tr></thead><tbody id="distPivotBody"></tbody></table>
         </div>
@@ -7460,6 +7461,17 @@ function renderDistPivot() {
     body.innerHTML = '<tr><td class="empty" style="text-align:center">Sin distribuciones registradas</td></tr>';
     return;
   }
+  // Quiénes ya recibieron y quiénes faltan (la tabla solo lista a los que ya tienen una distribución)
+  var info = document.getElementById('distPivotInfo');
+  if(info) {
+    var recibidos = {};
+    data.distritos.forEach(function(d){ recibidos[claveNombreInv(d)] = 1; });
+    var faltan = DISTRITOS.filter(function(d){ return !recibidos[claveNombreInv(d)]; });
+    var yaRec = DISTRITOS.length - faltan.length;
+    info.innerHTML = '✅ <strong>' + yaRec + ' de ' + DISTRITOS.length + ' distritos</strong> ya recibieron material.' +
+      (faltan.length ? ' <details style="display:inline"><summary style="cursor:pointer;color:var(--amber)">Ver los ' + faltan.length + ' que faltan</summary><div style="margin-top:6px;line-height:1.7">' +
+        faltan.map(function(d){ return '<span class="b bgr" style="margin:0 4px 4px 0;display:inline-block">' + d + '</span>'; }).join('') + '</div></details>' : ' 🎉 No falta ninguno.');
+  }
   head.innerHTML = '<th>Distrito</th>' + data.materiales.map(function(m){ return '<th>'+m+'</th>'; }).join('') + '<th>Total</th>';
   body.innerHTML = data.distritos.map(function(dist) {
     var fila = data.porDistrito[dist];
@@ -7470,7 +7482,14 @@ function renderDistPivot() {
       return '<td style="text-align:center;'+(v?'color:var(--teal);font-weight:700':'color:var(--t3)')+'">'+(v||'—')+'</td>';
     }).join('');
     return '<tr><td style="font-weight:700;white-space:nowrap">'+dBadge(dist)+'</td>'+celdas+'<td style="text-align:center;font-weight:700;color:var(--gold)">'+total+'</td></tr>';
-  }).join('');
+  }).join('') + (function() {
+    var gran = 0;
+    var celdasT = data.materiales.map(function(m) {
+      var t = 0; data.distritos.forEach(function(d){ t += data.porDistrito[d][m] || 0; }); gran += t;
+      return '<td style="text-align:center;font-weight:700">' + t + '</td>';
+    }).join('');
+    return '<tr style="background:var(--navy3)"><td style="font-weight:700">TOTAL</td>' + celdasT + '<td style="text-align:center;font-weight:700;color:var(--gold)">' + gran + '</td></tr>';
+  })();
 }
 
 function exportarExcelDistPivot() {
