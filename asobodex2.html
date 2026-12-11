@@ -483,7 +483,8 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
 <script src="ayuda_contenido_sistema.js?v=20261209b"></script>
-<script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+<!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
+<script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
@@ -1007,7 +1008,8 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
       </div>
 
       <div class="panel"><div class="ph"><span class="pt">Resumen por distrito — un distrito, todos sus materiales</span></div>
-        <div id="distPivotInfo" style="padding:10px 16px;font-size:12px;color:var(--t2);border-bottom:1px solid var(--bd)"></div>
+        <div id="distPivotInfo" style="padding:10px 16px 4px;font-size:12px;color:var(--t2)"></div>
+        <div id="distEmpaqueInfo" style="padding:0 16px 10px;font-size:12px;color:var(--t2);border-bottom:1px solid var(--bd)"></div>
         <div class="tw" id="distPivotWrap">
           <table><thead><tr id="distPivotHead"></tr></thead><tbody id="distPivotBody"></tbody></table>
         </div>
@@ -7438,9 +7440,12 @@ function buildDistPivotData() {
   var matSet = {};
   var porDistrito = {};
   var ordenDistritos = [];
+  var refs = {};   // refs[destino][material] = líneas (distribución + posición) que suman esa casilla
   dists.forEach(function(d) {
-    (d.detalle||[]).forEach(function(it) {
+    (d.detalle||[]).forEach(function(it, idx) {
       if(!it.destino) return;
+      refs[it.destino] = refs[it.destino] || {};
+      (refs[it.destino][it.material] = refs[it.destino][it.material] || []).push({ distId: d.id, idx: idx, emp: !!it.empacado });
       if(!matSet[it.material]) { matSet[it.material] = true; materiales.push(it.material); }
       if(!porDistrito[it.destino]) { porDistrito[it.destino] = {}; ordenDistritos.push(it.destino); }
       porDistrito[it.destino][it.material] = (porDistrito[it.destino][it.material]||0) + it.cantidad;
@@ -7448,7 +7453,7 @@ function buildDistPivotData() {
   });
   ordenDistritos.sort();
   materiales.sort();
-  return { materiales: materiales, distritos: ordenDistritos, porDistrito: porDistrito };
+  return { materiales: materiales, distritos: ordenDistritos, porDistrito: porDistrito, refs: refs };
 }
 
 function renderDistPivot() {
@@ -7473,15 +7478,33 @@ function renderDistPivot() {
         faltan.map(function(d){ return '<span class="b bgr" style="margin:0 4px 4px 0;display:inline-block">' + d + '</span>'; }).join('') + '</div></details>' : ' 🎉 No falta ninguno.');
   }
   head.innerHTML = '<th>Distrito</th>' + data.materiales.map(function(m){ return '<th>'+m+'</th>'; }).join('') + '<th>Total</th>';
-  body.innerHTML = data.distritos.map(function(dist) {
+  // Control de empaque: cada casilla (distrito + material) se puede marcar como empacada; se guarda en Firebase
+  window._empKeys = [];
+  var filasEmp = 0, filasTot = 0;
+  body.innerHTML = data.distritos.map(function(dist, di) {
     var fila = data.porDistrito[dist];
-    var total = 0;
+    var total = 0, hay = 0, hechas = 0;
     var celdas = data.materiales.map(function(m) {
       var v = fila[m]||0;
       total += v;
-      return '<td style="text-align:center;'+(v?'color:var(--teal);font-weight:700':'color:var(--t3)')+'">'+(v||'—')+'</td>';
+      if(!v) return '<td style="text-align:center;color:var(--t3)">—</td>';
+      var rf = data.refs[dist][m] || [];
+      var n = rf.filter(function(x){ return x.emp; }).length;
+      var estado = n === rf.length ? 2 : (n ? 1 : 0);   // 2 = empacada, 1 = parcial, 0 = pendiente
+      hay++; if(estado === 2) hechas++;
+      window._empKeys.push({ dest: dist, mat: m });
+      var k = window._empKeys.length - 1;
+      var bg = estado === 2 ? 'background:rgba(46,204,113,.28);' : (estado === 1 ? 'background:rgba(245,166,35,.22);' : '');
+      var marca = estado === 2 ? '☑' : (estado === 1 ? '◪' : '☐');
+      return '<td onclick="toggleEmpaque(' + k + ')" title="' + (estado === 2 ? 'Empacado — clic para desmarcar' : 'Clic para marcar como empacado') + '" style="text-align:center;cursor:pointer;user-select:none;' + bg + '">' +
+        '<span style="font-size:15px;margin-right:6px;color:' + (estado === 2 ? '#1e8449' : 'var(--t2)') + '">' + marca + '</span><span style="font-weight:700;color:var(--teal)">' + v + '</span></td>';
     }).join('');
-    return '<tr><td style="font-weight:700;white-space:nowrap">'+dBadge(dist)+'</td>'+celdas+'<td style="text-align:center;font-weight:700;color:var(--gold)">'+total+'</td></tr>';
+    var completa = hay > 0 && hechas === hay;
+    filasTot++; if(completa) filasEmp++;
+    return '<tr style="' + (completa ? 'background:rgba(46,204,113,.14)' : '') + '"><td style="font-weight:700;white-space:nowrap">' +
+      '<span onclick="toggleEmpaqueFila(' + di + ')" title="Marcar / desmarcar todo el distrito" style="cursor:pointer;font-size:16px;margin-right:8px;user-select:none;color:' + (completa ? '#1e8449' : 'var(--t2)') + '">' + (completa ? '☑' : '☐') + '</span>' +
+      dBadge(dist) + (completa ? ' <span style="font-size:11px;color:#1e8449">empacado</span>' : (hechas ? ' <span style="font-size:11px;color:var(--amber)">' + hechas + '/' + hay + '</span>' : '')) + '</td>' + celdas +
+      '<td style="text-align:center;font-weight:700;color:var(--gold)">' + total + '</td></tr>';
   }).join('') + (function() {
     var gran = 0;
     var celdasT = data.materiales.map(function(m) {
@@ -7490,17 +7513,64 @@ function renderDistPivot() {
     }).join('');
     return '<tr style="background:var(--navy3)"><td style="font-weight:700">TOTAL</td>' + celdasT + '<td style="text-align:center;font-weight:700;color:var(--gold)">' + gran + '</td></tr>';
   })();
+  window._empDatos = data;
+  var infoEmp = document.getElementById('distEmpaqueInfo');
+  if(infoEmp) infoEmp.innerHTML = '📦 <strong>Empaque:</strong> ' + filasEmp + ' de ' + filasTot + ' distritos completos' +
+    (filasEmp === filasTot && filasTot ? ' 🎉' : '') + ' <span style="color:var(--t3)">· toca una casilla para marcarla; se guarda solo</span>';
+}
+
+// Marca o desmarca como empacadas las líneas de una o varias casillas (distrito + material)
+async function _guardarEmpaque(pares, marcar) {
+  var data = window._empDatos;
+  if(!data || !window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return; }
+  var porDoc = {};
+  pares.forEach(function(p) {
+    ((data.refs[p.dest] || {})[p.mat] || []).forEach(function(rf) { (porDoc[rf.distId] = porDoc[rf.distId] || []).push(rf.idx); });
+  });
+  var quien = STATE.user ? STATE.user.nombre : 'Admin';
+  try {
+    await Promise.all(Object.keys(porDoc).map(function(distId) {
+      var d = (STATE.distribuciones || []).find(function(x){ return x.id === distId; });
+      if(!d) return null;
+      var detalle = (d.detalle || []).map(function(it, i) {
+        if(porDoc[distId].indexOf(i) === -1) return it;
+        var nuevo = Object.assign({}, it);
+        if(marcar) { nuevo.empacado = true; nuevo.empacadoPor = quien; nuevo.empacadoFecha = fechaLocalISO(new Date()); }
+        else { delete nuevo.empacado; delete nuevo.empacadoPor; delete nuevo.empacadoFecha; }
+        return nuevo;
+      });
+      return window._fbOps.updateDoc(window._fbOps.doc(window._db, 'distribuciones', distId), { detalle: detalle });
+    }));
+  } catch(e) {
+    toast(e && e.code === 'permission-denied' ? 'Tu usuario no puede marcar el empaque' : 'Error guardando la marca: ' + (e.message || e), 'err');
+    console.error(e);
+  }
+}
+function toggleEmpaque(k) {
+  var p = (window._empKeys || [])[k]; if(!p || !window._empDatos) return;
+  var rf = (window._empDatos.refs[p.dest] || {})[p.mat] || [];
+  var todas = rf.length && rf.every(function(x){ return x.emp; });
+  _guardarEmpaque([p], !todas);
+}
+function toggleEmpaqueFila(di) {
+  var data = window._empDatos; if(!data) return;
+  var dest = data.distritos[di]; if(!dest) return;
+  var pares = data.materiales.filter(function(m){ return data.porDistrito[dest][m]; }).map(function(m){ return { dest: dest, mat: m }; });
+  var completa = pares.length && pares.every(function(p){ return data.refs[dest][p.mat].every(function(x){ return x.emp; }); });
+  _guardarEmpaque(pares, !completa);
 }
 
 function exportarExcelDistPivot() {
   var data = buildDistPivotData();
   if(!data.distritos.length){ toast('Sin datos para exportar','warn'); return; }
-  var csv = 'Distrito,' + data.materiales.map(function(m){ return '"'+m+'"'; }).join(',') + ',Total\n';
+  var csv = 'Distrito,' + data.materiales.map(function(m){ return '"'+m+'"'; }).join(',') + ',Total,Empaque\n';
   data.distritos.forEach(function(dist) {
     var fila = data.porDistrito[dist];
     var total = 0;
     var celdas = data.materiales.map(function(m){ var v = fila[m]||0; total += v; return v||''; }).join(',');
-    csv += '"'+dist+'",' + celdas + ',' + total + '\n';
+    var lineas = []; data.materiales.forEach(function(m){ ((data.refs[dist]||{})[m]||[]).forEach(function(x){ lineas.push(x.emp); }); });
+    var estadoEmp = !lineas.length ? '' : (lineas.every(Boolean) ? 'Empacado' : (lineas.some(Boolean) ? 'Parcial' : 'Pendiente'));
+    csv += '"'+dist+'",' + celdas + ',' + total + ',' + estadoEmp + '\n';
   });
   var blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
   var link = document.createElement('a');
