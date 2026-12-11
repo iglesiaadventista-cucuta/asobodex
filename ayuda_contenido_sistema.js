@@ -128,6 +128,8 @@ window.AYUDA_CONTENIDO = window.AYUDA_CONTENIDO || {};
         r: 'En remisiones solo salen los <b>materiales que tienen precio</b> registrado. Si falta uno, pídele al administrador que le ponga precio en el inventario.' },
       { p: '¿Dónde veo las distribuciones y remisiones anteriores?', k: 'recientes anteriores historial distribuciones remisiones ver',
         r: 'En cada pantalla, a la derecha: <b>Distribuciones recientes</b> y <b>Remisiones recientes</b>.' },
+      { p: '¿Cómo genero el informe PDF para el pastor de un distrito?', k: 'informe pdf pastor distrito material enviado cantidades hoja imprimir guardar',
+        r: 'En <b>Distribución</b>, abajo de <b>Distribuciones recientes</b>, está <b>📄 Informe de envío por distrito (PDF)</b>:<ol><li>Escoge el <b>distrito</b> (o <b>Todos los distritos</b> para sacar una hoja por cada uno).</li><li>Desde se llena sola con la fecha de su última distribución; cámbiala o bórrala si quieres otro período.</li><li>Toca <b>📄 Generar PDF del informe</b>. Se abre una hoja: en el cuadro de impresión elige <b>Guardar como PDF</b> y mándasela al pastor.</li></ol>La hoja trae los materiales, las cantidades, el total y espacio para firma.' },
       { p: 'Me equivoqué en una distribución, ¿cómo la corrijo?', k: 'equivoque error corregir distribucion eliminar borrar cambiar entrega mal',
         r: 'Avísale al administrador: es quien puede eliminar o corregir una entrega ya registrada, para que el inventario quede bien.' },
       solicitudInterna, inventario, dashboard
