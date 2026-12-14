@@ -326,7 +326,8 @@ textarea.fc{resize:vertical;min-height:70px}
 }
 @media(max-width:768px){
   .sgrid{grid-template-columns:1fr 1fr}
-  .g2,.f2,.g3,.f3{grid-template-columns:1fr}
+  .g2,.f2,.g3,.f3{grid-template-columns:minmax(0,1fr)}
+  .g2>*,.f2>*,.g3>*,.f3>*{min-width:0}
   #audResumen{grid-template-columns:1fr 1fr;gap:8px}
   #audResumen .scard{padding:10px 12px}
   #audResumen .sval{font-size:22px}
@@ -388,7 +389,7 @@ body.tema-arena .ltime,body.tema-arena .ssub,body.tema-arena .slbl{color:#5b4a3a
 .tsub{color:var(--titulo,var(--teal))}
 .alert-warn{color:var(--rojo-txt,var(--red))}
 .alert-old{color:var(--ambar-txt,var(--amber))}
-#emailTestBox{background:var(--vidrio,var(--navy2)) !important;border-color:var(--vidrio-borde,var(--bd)) !important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#emailTestBox,#respaldoBox{background:var(--vidrio,var(--navy2)) !important;border-color:var(--vidrio-borde,var(--bd)) !important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 /* Calendario de movimientos (Historial) */
 .cal-ley{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:12px;font-size:12px;color:var(--t2)}
 .cal-ley span{display:inline-flex;align-items:center;gap:6px}
@@ -514,7 +515,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261213a"></script>
+<script src="ayuda_contenido_sistema.js?v=20261213b"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -604,6 +605,12 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--t2)">📧 ¿No te llegan correos? Haz una prueba:</div>
           <button class="btn bsm bpri" onclick="testEmail()">Enviar correo de prueba</button>
+        </div>
+      </div>
+      <div id="respaldoBox" class="master-only" style="display:none;background:var(--navy2);border:1px solid var(--bd);border-radius:var(--r2);padding:12px 16px;margin-bottom:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="font-size:12px;color:var(--t2)">💾 <b>Respaldo de la base de datos.</b> <span id="respaldoUltimo"></span></div>
+          <button class="btn bsm bpri" id="btnRespaldo" onclick="descargarRespaldo()">Descargar respaldo</button>
         </div>
       </div>
       <div class="sgrid">
@@ -2057,7 +2064,7 @@ async function doLogin() {
   try {
     const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js");
     const { getAuth, signInWithEmailAndPassword } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js");
-    const { getFirestore, collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, serverTimestamp, getDoc, setDoc, increment } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
+    const { getFirestore, collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, serverTimestamp, getDoc, getDocs, setDoc, increment } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
     const fbapp = initializeApp(FIREBASE_CONFIG);
     const auth  = getAuth(fbapp);
     window._fbAuth = auth;
@@ -2065,7 +2072,7 @@ async function doLogin() {
     window._db  = db;
     window._serverTimestamp = serverTimestamp;
     // increment: sumar/restar stock en el servidor (si dos personas mueven el mismo material a la vez, no se pisan)
-    window._fbOps = { collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, getDoc, setDoc, increment };
+    window._fbOps = { collection, doc, onSnapshot, query, orderBy, addDoc, updateDoc, deleteDoc, getDoc, getDocs, setDoc, increment };
     const cred = await signInWithEmailAndPassword(auth, email, pass);
     const uid  = cred.user.uid;
     const userData = ROLES[uid] || { nombre: email, role: 'reader' };
@@ -2201,6 +2208,7 @@ function loginOk(u) {
   document.querySelectorAll('.fact-tab').forEach(el=>el.style.display=isFacturador?'':'none');
   document.querySelectorAll('.dist-tab').forEach(el=>el.style.display=isFacturador?'':'none');
   document.querySelectorAll('.master-only').forEach(el=>el.style.display=isMasterAdmin?'':'none');
+  if(isMasterAdmin) pintarUltimoRespaldo();
   document.querySelectorAll('.tesoreria-tab').forEach(el=>el.style.display=(isTesorero||isMasterAdmin)?'':'none');
   // Exclusivo de Secretaría — al admin le tiene que salir la decisión ya reflejada
   // dentro del pedido en Solicitudes (ver bibliaBadgeLargo/bibliaBadgeCorto), no
@@ -9703,6 +9711,78 @@ function renderComportamientoDistrito() {
       '<div class="panel"><div class="ph"><span class="pt">Sin solicitudes en 3+ meses</span></div><div class="pb">'+inactivos3mHtml+'</div></div>' +
     '</div>' +
     '<div class="panel"><div class="ph"><span class="pt">⚠️ Solicitudes fuera de patrón</span></div><div class="pb">'+anomaliasHtml+'</div></div>';
+}
+
+// ── Respaldo de la base de datos (solo administrador maestro) ───────────
+// Descarga todas las colecciones: un .json completo (para restaurar) y un Excel para consultar.
+var COLECCIONES_RESPALDO = ['materiales','movimientos','pedidos','distribuciones','libros_diaconos','remisiones','gastos_envio','cobros','pastores','periodos_cerrados','publico'];
+function _respValor(v) {
+  if(v && typeof v.toDate === 'function') return { __fecha: v.toDate().toISOString() };
+  if(Array.isArray(v)) return v.map(_respValor);
+  if(v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function(k){ o[k] = _respValor(v[k]); }); return o; }
+  return v;
+}
+function _respCelda(v) {
+  if(v === null || v === undefined) return '';
+  if(v.__fecha) return new Date(v.__fecha).toLocaleString('es-CO');
+  if(typeof v === 'object') v = JSON.stringify(v, function(k, x){ return x && x.__fecha ? new Date(x.__fecha).toLocaleString('es-CO') : x; });
+  if(typeof v === 'string') {
+    if(v.indexOf('data:') === 0) return '(foto: está en el archivo .json)';
+    if(v.length > 32000) return v.slice(0, 32000) + '… (completo en el .json)';
+  }
+  return v;
+}
+function _respBajar(blob, nombre) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
+}
+function pintarUltimoRespaldo() {
+  var el = document.getElementById('respaldoUltimo'); if(!el) return;
+  var u = null; try { u = localStorage.getItem('abx_ultimo_respaldo'); } catch(e) {}
+  el.textContent = u ? 'Último descargado en este equipo: ' + new Date(u).toLocaleString('es-CO') : 'En este equipo todavía no se ha descargado ninguno.';
+}
+async function descargarRespaldo() {
+  if(!STATE.user || STATE.user.uid !== '7k3swOaRgLTcO5faxjp5dx4iPkR2') { toast('No tienes permiso para esto','err'); return; }
+  if(!window._db || !window._fbOps || !window._fbOps.getDocs) { toast('Sin conexión con la base de datos','err'); return; }
+  var btn = document.getElementById('btnRespaldo'); btn.disabled = true;
+  var datos = {}, fallaron = [], total = 0;
+  for(var i = 0; i < COLECCIONES_RESPALDO.length; i++) {
+    var c = COLECCIONES_RESPALDO[i];
+    btn.textContent = 'Copiando ' + (i + 1) + ' de ' + COLECCIONES_RESPALDO.length + '…';
+    try {
+      var snap = await window._fbOps.getDocs(window._fbOps.collection(window._db, c));
+      datos[c] = snap.docs.map(function(d){ return Object.assign(_respValor(d.data()), { _id: d.id }); });
+      total += datos[c].length;
+    } catch(e) { console.error('respaldo ' + c, e); fallaron.push(c); }
+  }
+  try {
+    var ahora = new Date(), p = function(n){ return String(n).padStart(2,'0'); };
+    var sello = ahora.getFullYear() + '-' + p(ahora.getMonth()+1) + '-' + p(ahora.getDate()) + '_' + p(ahora.getHours()) + p(ahora.getMinutes());
+    var base = 'Respaldo_AsoBodex_' + sello + (fallaron.length ? '_INCOMPLETO' : '');
+    _respBajar(new Blob([JSON.stringify({ sistema: 'AsoBodex', fecha: ahora.toISOString(), colecciones: datos, fallaron: fallaron })], { type: 'application/json' }), base + '.json');
+    if(window.XLSX) {
+      var wb = XLSX.utils.book_new();
+      var resumen = [['Respaldo AsoBodex', ahora.toLocaleString('es-CO')], [], ['Tabla', 'Registros']];
+      COLECCIONES_RESPALDO.forEach(function(c){ resumen.push([c, fallaron.indexOf(c) !== -1 ? 'NO SE PUDO COPIAR' : datos[c].length]); });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resumen), 'Resumen');
+      COLECCIONES_RESPALDO.forEach(function(c){
+        if(!datos[c] || !datos[c].length) return;
+        var cols = []; datos[c].forEach(function(f){ Object.keys(f).forEach(function(k){ if(cols.indexOf(k) === -1) cols.push(k); }); });
+        var filas = [cols].concat(datos[c].map(function(f){ return cols.map(function(k){ return _respCelda(f[k]); }); }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), c.slice(0, 31));
+      });
+      XLSX.writeFile(wb, base + '.xlsx');
+    }
+    if(fallaron.length) toast('⚠️ Respaldo INCOMPLETO, no se copió: ' + fallaron.join(', ') + '. Inténtalo más tarde.', 'err');
+    else {
+      try { localStorage.setItem('abx_ultimo_respaldo', ahora.toISOString()); } catch(e) {}
+      pintarUltimoRespaldo();
+      toast('✅ Respaldo descargado: ' + total + ' registros' + (window.XLSX ? '' : ' (solo el .json: no cargó el Excel)'));
+    }
+  } catch(e) { console.error(e); toast('No se pudo crear el archivo del respaldo: ' + e.message, 'err'); }
+  btn.disabled = false; btn.textContent = 'Descargar respaldo';
 }
 
 // ── Funcionalidad 4: cierre de período ────────────────────────────────

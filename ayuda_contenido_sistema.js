@@ -211,6 +211,8 @@ window.AYUDA_CONTENIDO = window.AYUDA_CONTENIDO || {};
            '<li><b>Solicitudes:</b> pedidos de los pastores (aprobar, rechazar, enviar).</li><li><b>Distribuciones:</b> resumen de lo entregado por distrito.</li>' +
            '<li><b>Libros:</b> talonarios de diáconos y novedades del auditor.</li><li><b>Pastores:</b> quién está a cargo de cada distrito.</li>' +
            '<li><b>Historial:</b> todos los movimientos, con Excel y PDF.</li><li><b>Indicadores de Bodega:</b> rotación, valor y gastos.</li></ul>' },
+      { p: '¿Cómo hago un respaldo de la base de datos?', k: 'respaldo copia seguridad backup descargar base datos guardar',
+        r: '<ul><li>En <b>Dashboard</b>, toca <b>Descargar respaldo</b> (solo lo ve el administrador).</li><li>Se bajan dos archivos: un <b>.json</b> (copia completa) y un <b>Excel</b> para consultar. Si el navegador pregunta, permite las dos descargas.</li><li>Guárdalos en un USB o en tu Drive privado. Tienen datos personales: no los compartas.</li><li>Si el nombre dice <b>INCOMPLETO</b>, vuelve a intentarlo más tarde.</li><li>Hazlo <b>cada semana</b> y antes de borrar o importar algo.</li></ul>' },
       { p: '¿Cómo apruebo un pedido?', k: 'aprobar aprobacion pedido solicitud pastor desmarcar cantidad',
         r: 'En <b>Solicitudes</b> abre el pedido pendiente. Puedes <b>cambiar cantidades</b> y <b>desmarcar</b> lo que no vas a aprobar (con su motivo). Toca <b>Aprobar</b>: al pastor le llega un correo, y si hay materiales con costo, el cobro le aparece al auxiliar con su aviso.' },
       { p: '¿Cómo rechazo un pedido?', k: 'rechazar rechazo pedido motivo no aprobar',
