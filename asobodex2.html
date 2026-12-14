@@ -514,7 +514,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261211b"></script>
+<script src="ayuda_contenido_sistema.js?v=20261213a"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1589,9 +1589,10 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
           </div>
           <div class="panel" style="margin-top:14px"><div class="ph"><span class="pt">📄 Informes por distrito (para los pastores)</span></div>
             <div class="pb">
-              <div style="font-size:12px;color:var(--t2);margin-bottom:10px">Escoge una distribución y genera, por cada distrito, la hoja con el material que se le repartió, para enviársela al pastor.</div>
+              <div style="font-size:12px;color:var(--t2);margin-bottom:10px">Escoge el distrito (o todos) y genera la hoja con el material que se le repartió, para enviársela al pastor.</div>
+              <div class="fg"><label>Distrito</label><select class="fc" id="infDistDistrito" onchange="renderInformeDist()"></select></div>
               <div class="fg"><label>Distribución</label><select class="fc" id="infDistSel" onchange="renderInformeDist()"></select></div>
-              <button class="btn bpri" style="width:100%;margin-bottom:12px" onclick="generarInformeDistPDF(-1)">📄 PDF de todos los distritos (una hoja por distrito)</button>
+              <button class="btn bpri" id="infDistBtnTodos" style="width:100%;margin-bottom:12px" onclick="generarInformeDistPDF(-1)">📄 PDF de todos los distritos (una hoja por distrito)</button>
               <div id="infDistLista"></div>
               <div style="font-size:11px;color:var(--t2);margin-top:8px">Se abre una hoja lista para imprimir: en el cuadro de impresión elige <strong>Guardar como PDF</strong>. Elige <strong>"Todas las distribuciones"</strong> para ver el historial completo de cada distrito.</div>
             </div>
@@ -7496,11 +7497,12 @@ function _infFd(d) { return d.toLocaleDateString('es-CO', { day: '2-digit', mont
 // Líneas (una por material) de la distribución elegida ('*' = todas), agrupadas por distrito
 function infDistGrupos() {
   var sel = document.getElementById('infDistSel'), id = sel ? sel.value : '*';
+  var selD = document.getElementById('infDistDistrito'), soloDest = selD ? selD.value : '*';
   var porDest = {}, orden = [];
   (STATE.distribuciones || []).forEach(function(d) {
     if(id !== '*' && d.id !== id) return;
     (d.detalle || []).forEach(function(it) {
-      if(!it.destino) return;
+      if(!it.destino || (soloDest && soloDest !== '*' && it.destino !== soloDest)) return;
       if(!porDest[it.destino]) { porDest[it.destino] = []; orden.push(it.destino); }
       porDest[it.destino].push({ fecha: d.fecha || new Date(), material: it.material, cantidad: Number(it.cantidad) || 0, quien: d.responsable || '' });
     });
@@ -7510,19 +7512,34 @@ function infDistGrupos() {
   return { orden: orden, porDest: porDest };
 }
 function renderInformeDist() {
-  var sel = document.getElementById('infDistSel'), lst = document.getElementById('infDistLista'); if(!sel || !lst) return;
+  var sel = document.getElementById('infDistSel'), selD = document.getElementById('infDistDistrito'), lst = document.getElementById('infDistLista'); if(!sel || !selD || !lst) return;
   var ds = (STATE.distribuciones || []).filter(function(d){ return (d.detalle || []).length; });
-  var firma = ds.map(function(d){ return d.id; }).join('|');
-  if(sel.getAttribute('data-firma') !== firma) {
-    var actual = sel.value;
-    sel.innerHTML = ds.map(function(d) {
-      var dist = {}; (d.detalle || []).forEach(function(it){ if(it.destino) dist[it.destino] = 1; });
-      var n = Object.keys(dist).length;
-      return '<option value="' + escLib(d.id) + '">' + _infFd(d.fecha || new Date()) + ' · ' + escLib(d.responsable || '') + ' · ' + n + ' distrito' + (n === 1 ? '' : 's') + '</option>';
-    }).join('') + (ds.length ? '<option value="*">📚 Todas las distribuciones (historial)</option>' : '<option value="*">Sin distribuciones registradas</option>');
-    sel.value = actual && sel.querySelector('option[value="' + actual.replace(/"/g, '') + '"]') ? actual : (ds.length ? ds[0].id : '*');   // por defecto: la más reciente
-    sel.setAttribute('data-firma', firma);
+  var destinosDe = function(d) { var m = {}; (d.detalle || []).forEach(function(it){ if(it.destino) m[it.destino] = 1; }); return Object.keys(m).sort(); };
+  var firma = ds.map(function(d){ return d.id + ':' + destinosDe(d).join(','); }).join('|');
+  // Lista de distritos que han recibido algo
+  if(selD.getAttribute('data-firma') !== firma) {
+    var todos = {}; ds.forEach(function(d){ destinosDe(d).forEach(function(x){ todos[x] = 1; }); });
+    var antes = selD.value || '*';
+    selD.innerHTML = '<option value="*">Todos los distritos</option>' + Object.keys(todos).sort().map(function(x){ return '<option value="' + escLib(x) + '">' + escLib(x) + '</option>'; }).join('');
+    selD.value = antes; if(selD.selectedIndex < 0) selD.value = '*';
+    selD.setAttribute('data-firma', firma);
   }
+  // Distribuciones (solo las que incluyen el distrito escogido), con el nombre del distrito a la vista
+  var dest = selD.value || '*';
+  var firmaSel = dest + '#' + firma;
+  if(sel.getAttribute('data-firma') !== firmaSel) {
+    var actual = sel.value || '*';
+    var lista = ds.filter(function(d){ return dest === '*' || destinosDe(d).indexOf(dest) !== -1; });
+    sel.innerHTML = '<option value="*">📚 Todas las distribuciones (historial)</option>' + lista.map(function(d) {
+      var dd = destinosDe(d), nombres = dd.length > 3 ? dd.slice(0, 3).join(', ') + ' y ' + (dd.length - 3) + ' más' : dd.join(', ');
+      var f = d.fecha || new Date();
+      return '<option value="' + escLib(d.id) + '">' + escLib(nombres) + ' · ' + _infFd(f) + ' ' + f.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) + ' · ' + escLib(d.responsable || '') + '</option>';
+    }).join('');
+    sel.value = actual; if(sel.selectedIndex < 0) sel.value = '*';
+    sel.setAttribute('data-firma', firmaSel);
+  }
+  var btnT = document.getElementById('infDistBtnTodos');
+  if(btnT) btnT.textContent = dest === '*' ? '📄 PDF de todos los distritos (una hoja por distrito)' : '📄 PDF de ' + dest;
   var g = infDistGrupos();
   window._infOrden = g.orden;
   if(!g.orden.length) { lst.innerHTML = '<div class="empty">Sin material distribuido</div>'; return; }
@@ -7531,9 +7548,9 @@ function renderInformeDist() {
     var ls = g.porDest[d], tot = ls.reduce(function(t, x){ return t + x.cantidad; }, 0);
     var clave = 'i-' + d;
     return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
-      '<div class="tit">' + dBadge(escLib(d)) + '<span class="meta">' + ls.length + ' material' + (ls.length === 1 ? '' : 'es') + ' · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
+      '<div class="tit">' + dBadge(escLib(d)) + '<span class="meta">' + ls.length + ' línea' + (ls.length === 1 ? '' : 's') + ' de material · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
       '<div class="der"><button class="btn bsm bpri" onclick="event.preventDefault();event.stopPropagation();generarInformeDistPDF(' + k + ')">📄 PDF</button></div></summary>' +
-      '<table class="mini"><tbody>' + ls.map(function(x){ return '<tr><td>' + escLib(x.material) + '</td><td class="n">' + x.cantidad.toLocaleString('es-CO') + '</td></tr>'; }).join('') + '</tbody></table></details>';
+      '<table class="mini"><tbody>' + ls.map(function(x){ var varias = ls.some(function(y){ return _infFd(y.fecha) !== _infFd(ls[0].fecha); }); return '<tr><td>' + escLib(x.material) + (varias ? '<div class="meta">' + _infFd(x.fecha) + '</div>' : '') + '</td><td class="n">' + x.cantidad.toLocaleString('es-CO') + '</td></tr>'; }).join('') + '</tbody></table></details>';
   }).join('');
 }
 // k = posición del distrito en la lista; -1 = todos (una hoja por distrito)
