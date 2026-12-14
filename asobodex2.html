@@ -195,6 +195,20 @@ html,body{height:100%;background:var(--navy);color:var(--t1);font-family:var(--f
 
 /* TABLE */
 .tw{overflow-x:auto}
+/* Filas desplegables (distribuciones recientes e informes por distrito) */
+.dd{background:var(--navy3);border:1px solid var(--bd);border-radius:12px;margin-bottom:8px;overflow:hidden}
+.dd>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px 12px}
+.dd>summary::-webkit-details-marker{display:none}
+.dd>summary::before{content:'▸';color:var(--t2);font-size:12px;flex:none;transition:transform .15s}
+.dd[open]>summary::before{transform:rotate(90deg)}
+.dd .tit{min-width:0;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.dd .meta{font-size:11px;color:var(--t2)}
+.dd .der{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;font-size:11px;color:var(--t2);white-space:nowrap}
+.dd table.mini{border-top:1px solid var(--bd)}
+.dd table.mini td{padding:6px 12px;font-size:12px;line-height:1.35}
+.dd table.mini td.n{text-align:right;font-weight:700;color:var(--gold);white-space:nowrap;width:1%}
+.dd table.mini tr:last-child td{border-bottom:0}
+.dd table.mini tr.grp td{font-size:11px;font-weight:700;color:var(--titulo,var(--teal));padding-top:10px}
 /* Resumen por distrito: la tabla se desplaza dentro de su caja y el encabezado (materiales) y la columna de distritos quedan fijos */
 #distPivotWrap{overflow:auto;max-height:calc(100vh - 130px)}
 body.tema-arena{--sticky-base:#efe5d6}
@@ -7443,6 +7457,11 @@ function renderDistribucionesBiblias() {
   }).join('');
 }
 
+function _ddAbiertos(cont) {
+  var m = {};
+  cont.querySelectorAll('details[open][data-k]').forEach(function(x){ m[x.getAttribute('data-k')] = 1; });
+  return m;
+}
 function renderDistribuciones() {
   var cont = document.getElementById('distHistorial');
   if(!cont) return;
@@ -7450,12 +7469,23 @@ function renderDistribuciones() {
   renderInformeDist();
   var dists = STATE.distribuciones || [];
   if(!dists.length) { cont.innerHTML = '<div class="empty">Sin distribuciones registradas</div>'; return; }
+  var abiertos = _ddAbiertos(cont);
   cont.innerHTML = dists.slice(0,10).map(function(d) {
-    var detalleTxt = (d.detalle||[]).map(function(it){ return it.material+' x'+it.cantidad+' → '+it.destino; }).join('<br>');
-    return '<div class="log"><div class="ldot" style="background:var(--teal)"></div>' +
-      '<div class="ltxt"><strong>'+d.responsable+'</strong> — '+(d.totalItems||(d.detalle||[]).length)+' entregas' +
-      '<div class="lsub">'+detalleTxt+'</div></div>' +
-      '<div class="ltime">'+fmtD(d.fecha)+'</div></div>';
+    var grupos = {}, orden = [], und = 0, n = 0;
+    (d.detalle||[]).forEach(function(it) {
+      var k = it.destino || 'Sin distrito';
+      if(!grupos[k]) { grupos[k] = []; orden.push(k); }
+      grupos[k].push(it); und += Number(it.cantidad)||0; n++;
+    });
+    var titulo = orden.length === 1 ? dBadge(escLib(orden[0])) : '<strong style="font-size:13px">' + orden.length + ' distritos</strong>';
+    var filas = orden.map(function(k) {
+      return (orden.length > 1 ? '<tr class="grp"><td colspan="2">' + escLib(k) + '</td></tr>' : '') +
+        grupos[k].map(function(it){ return '<tr><td>' + escLib(it.material) + '</td><td class="n">' + (Number(it.cantidad)||0).toLocaleString('es-CO') + '</td></tr>'; }).join('');
+    }).join('');
+    var clave = 'd-' + d.id;
+    return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
+      '<div class="tit">' + titulo + '<span class="meta">' + n + ' material' + (n===1?'':'es') + ' · ' + und.toLocaleString('es-CO') + ' und · ' + escLib(d.responsable||'') + '</span></div>' +
+      '<div class="der">' + fmtD(d.fecha) + '</div></summary><table class="mini"><tbody>' + filas + '</tbody></table></details>';
   }).join('');
   renderDistTabla();
   renderDistPivot();
@@ -7496,12 +7526,14 @@ function renderInformeDist() {
   var g = infDistGrupos();
   window._infOrden = g.orden;
   if(!g.orden.length) { lst.innerHTML = '<div class="empty">Sin material distribuido</div>'; return; }
+  var abiertos = _ddAbiertos(lst);
   lst.innerHTML = g.orden.map(function(d, k) {
     var ls = g.porDest[d], tot = ls.reduce(function(t, x){ return t + x.cantidad; }, 0);
-    return '<div style="padding:10px 12px;background:var(--navy3);border-radius:var(--r);margin-bottom:8px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div>' + dBadge(escLib(d)) + ' <span style="font-size:11px;color:var(--t2)">' + ls.length + ' material' + (ls.length === 1 ? '' : 'es') + ' · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
-      '<button class="btn bsm bpri" onclick="generarInformeDistPDF(' + k + ')">📄 PDF</button></div>' +
-      '<div style="font-size:12px;color:var(--t2);margin-top:6px;line-height:1.6">' + ls.map(function(x){ return escLib(x.material) + ' <strong style="color:var(--gold)">×' + x.cantidad + '</strong>'; }).join(' · ') + '</div></div>';
+    var clave = 'i-' + d;
+    return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
+      '<div class="tit">' + dBadge(escLib(d)) + '<span class="meta">' + ls.length + ' material' + (ls.length === 1 ? '' : 'es') + ' · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
+      '<div class="der"><button class="btn bsm bpri" onclick="event.preventDefault();event.stopPropagation();generarInformeDistPDF(' + k + ')">📄 PDF</button></div></summary>' +
+      '<table class="mini"><tbody>' + ls.map(function(x){ return '<tr><td>' + escLib(x.material) + '</td><td class="n">' + x.cantidad.toLocaleString('es-CO') + '</td></tr>'; }).join('') + '</tbody></table></details>';
   }).join('');
 }
 // k = posición del distrito en la lista; -1 = todos (una hoja por distrito)
