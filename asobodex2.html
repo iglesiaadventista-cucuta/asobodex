@@ -515,7 +515,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261214a"></script>
+<script src="ayuda_contenido_sistema.js?v=20261215a"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1601,7 +1601,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
               <div class="fg"><label>Distribución</label><select class="fc" id="infDistSel" onchange="renderInformeDist()"></select></div>
               <button class="btn bpri" id="infDistBtnTodos" style="width:100%;margin-bottom:12px" onclick="generarInformeDistPDF(-1)">📄 PDF de todos los distritos (una hoja por distrito)</button>
               <div id="infDistLista"></div>
-              <div style="font-size:11px;color:var(--t2);margin-top:8px">Se abre una hoja lista para imprimir: en el cuadro de impresión elige <strong>Guardar como PDF</strong>. Elige <strong>"Todas las distribuciones"</strong> para ver el historial completo de cada distrito.<br>📲 <strong>WhatsApp</strong> abre el mensaje ya escrito: escoge el contacto del pastor y envía. Con "Todas las distribuciones" manda solo el último envío.</div>
+              <div style="font-size:11px;color:var(--t2);margin-top:8px">Se abre una hoja lista para imprimir: en el cuadro de impresión elige <strong>Guardar como PDF</strong>. Elige <strong>"Todas las distribuciones"</strong> para ver el historial completo de cada distrito.<br>📲 <strong>WhatsApp</strong> abre el mensaje ya escrito: escoge el contacto del pastor y envía. Con "Todas las distribuciones" manda solo el último envío.<br>✅ Cuando ya se le entregó, abre el distrito y toca <strong>Marcar como entregado al pastor</strong>.</div>
             </div>
           </div>
         </div>
@@ -7492,8 +7492,10 @@ function renderDistribuciones() {
         grupos[k].map(function(it){ return '<tr><td>' + escLib(it.material) + '</td><td class="n">' + (Number(it.cantidad)||0).toLocaleString('es-CO') + '</td></tr>'; }).join('');
     }).join('');
     var clave = 'd-' + d.id;
+    var entD = orden.filter(function(k){ return grupos[k].every(function(it){ return it.entregado; }); }).length;
+    var estadoD = entD === orden.length ? ' · <span style="color:#1e8449;font-weight:600">✅ entregado</span>' : (entD ? ' · <span style="color:var(--amber);font-weight:600">📬 ' + entD + '/' + orden.length + ' entregados</span>' : ' · <span style="color:var(--amber)">⏳ por entregar</span>');
     return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
-      '<div class="tit">' + titulo + '<span class="meta">' + n + ' material' + (n===1?'':'es') + ' · ' + und.toLocaleString('es-CO') + ' und · ' + escLib(d.responsable||'') + '</span></div>' +
+      '<div class="tit">' + titulo + '<span class="meta">' + n + ' material' + (n===1?'':'es') + ' · ' + und.toLocaleString('es-CO') + ' und · ' + escLib(d.responsable||'') + estadoD + '</span></div>' +
       '<div class="der">' + fmtD(d.fecha) + '</div></summary><table class="mini"><tbody>' + filas + '</tbody></table></details>';
   }).join('');
   renderDistTabla();
@@ -7509,10 +7511,10 @@ function infDistGrupos() {
   var porDest = {}, orden = [];
   (STATE.distribuciones || []).forEach(function(d) {
     if(id !== '*' && d.id !== id) return;
-    (d.detalle || []).forEach(function(it) {
+    (d.detalle || []).forEach(function(it, idx) {
       if(!it.destino || (soloDest && soloDest !== '*' && it.destino !== soloDest)) return;
       if(!porDest[it.destino]) { porDest[it.destino] = []; orden.push(it.destino); }
-      porDest[it.destino].push({ fecha: d.fecha || new Date(), material: it.material, cantidad: Number(it.cantidad) || 0, quien: d.responsable || '' });
+      porDest[it.destino].push({ fecha: d.fecha || new Date(), material: it.material, cantidad: Number(it.cantidad) || 0, quien: d.responsable || '', distId: d.id, idx: idx, ent: !!it.entregado, entPor: it.entregadoPor || '', entFecha: it.entregadoFecha || '' });
     });
   });
   orden.sort();
@@ -7555,22 +7557,37 @@ function renderInformeDist() {
   lst.innerHTML = g.orden.map(function(d, k) {
     var ls = g.porDest[d], tot = ls.reduce(function(t, x){ return t + x.cantidad; }, 0);
     var clave = 'i-' + d;
+    var env = infLineasEnvio(ls), entN = env.filter(function(x){ return x.ent; }).length, entTodo = entN === env.length;
+    var estado = entTodo ? '<span class="b bok">✅ Entregado</span>' : (entN ? '<span class="b bwn">Entrega parcial ' + entN + '/' + env.length + '</span>' : '<span class="b bwn">⏳ Por entregar</span>');
+    var quien = entTodo && env[0].entFecha ? '<div class="meta" style="margin:6px 2px 0">Entregado el ' + escLib(env[0].entFecha.split('-').reverse().join('/')) + (env[0].entPor ? ' · marcó ' + escLib(env[0].entPor) : '') + '</div>' : '';
     return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
-      '<div class="tit">' + dBadge(escLib(d)) + '<span class="meta">' + ls.length + ' línea' + (ls.length === 1 ? '' : 's') + ' de material · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
-      '<div class="der" style="display:flex;gap:6px"><button class="btn bsm bgrn" onclick="event.preventDefault();event.stopPropagation();enviarInformeDistWA(' + k + ')">📲 WhatsApp</button><button class="btn bsm bpri" onclick="event.preventDefault();event.stopPropagation();generarInformeDistPDF(' + k + ')">📄 PDF</button></div></summary>' +
-      '<table class="mini"><tbody>' + ls.map(function(x){ var varias = ls.some(function(y){ return _infFd(y.fecha) !== _infFd(ls[0].fecha); }); return '<tr><td>' + escLib(x.material) + (varias ? '<div class="meta">' + _infFd(x.fecha) + '</div>' : '') + '</td><td class="n">' + x.cantidad.toLocaleString('es-CO') + '</td></tr>'; }).join('') + '</tbody></table></details>';
+      '<div class="tit">' + dBadge(escLib(d)) + estado + '<span class="meta">' + ls.length + ' línea' + (ls.length === 1 ? '' : 's') + ' de material · ' + tot.toLocaleString('es-CO') + ' und</span></div>' +
+      '<div class="der" style="display:flex;gap:6px"><button class="btn bsm bgrn" onclick="event.preventDefault();event.stopPropagation();enviarInformeDistWA(' + k + ', this)">📲 WhatsApp</button><button class="btn bsm bpri" onclick="event.preventDefault();event.stopPropagation();generarInformeDistPDF(' + k + ')">📄 PDF</button></div></summary>' +
+      '<table class="mini"><tbody>' + ls.map(function(x){ var varias = ls.some(function(y){ return _infFd(y.fecha) !== _infFd(ls[0].fecha); }); return '<tr><td>' + (x.ent ? '<span style="color:#1e8449">✓ </span>' : '') + escLib(x.material) + (varias ? '<div class="meta">' + _infFd(x.fecha) + '</div>' : '') + '</td><td class="n">' + x.cantidad.toLocaleString('es-CO') + '</td></tr>'; }).join('') + '</tbody></table>' + quien +
+      '<div style="padding:10px 2px 4px"><button class="btn bsm ' + (entTodo ? '' : 'bgrn') + '" style="width:100%" onclick="marcarEntregadoInf(' + k + ')">' + (entTodo ? '↩ Quitar la marca de entregado' : '✅ Marcar como entregado al pastor') + '</button>' +
+      (env.length < ls.length ? '<div class="meta" style="margin-top:4px;text-align:center">Marca solo el último envío (' + _infFd(env[0].fecha) + ')</div>' : '') + '</div></details>';
   }).join('');
 }
 // Abre WhatsApp con el informe ya escrito; ella solo escoge el contacto y toca enviar.
 // Con "Todas las distribuciones" se manda solo el último día de envío, no todo el historial.
-function enviarInformeDistWA(k) {
+function infLineasEnvio(ls) {
+  var sel = document.getElementById('infDistSel');
+  if(sel && sel.value !== '*') return ls;
+  var ultimo = _infFd(ls[ls.length - 1].fecha);
+  return ls.filter(function(x){ return _infFd(x.fecha) === ultimo; });
+}
+async function marcarEntregadoInf(k) {
+  var g = infDistGrupos(), d = g.orden[k]; if(!d) return;
+  var env = infLineasEnvio(g.porDest[d]);
+  var ya = env.every(function(x){ return x.ent; });
+  var ok = await _marcarLineas(env, 'entregado', !ya);
+  if(ok) toast(ya ? 'Marca de entregado quitada' : '✅ Marcado como entregado a ' + d);
+}
+function enviarInformeDistWA(k, btn) {
   var g = infDistGrupos(), d = g.orden[k], ls = d ? g.porDest[d] : null;
   if(!ls || !ls.length) { toast('No hay material distribuido para enviar', 'warn'); return; }
-  var sel = document.getElementById('infDistSel');
-  if(!sel || sel.value === '*') {
-    var ultimo = _infFd(ls[ls.length - 1].fecha);
-    ls = ls.filter(function(x){ return _infFd(x.fecha) === ultimo; });
-  }
+  ls = infLineasEnvio(ls);
+  var det = btn && btn.closest ? btn.closest('details') : null; if(det) det.open = true;   // deja a la vista el botón de "Marcar entregado"
   var limpio = function(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase(); };
   var p = (STATE.pastores || []).find(function(x){ return limpio(x.distrito) === limpio(d); });
   var porMaterial = {}, orden = [], fechas = {}, total = 0;
@@ -7644,7 +7661,7 @@ function buildDistPivotData() {
     (d.detalle||[]).forEach(function(it, idx) {
       if(!it.destino) return;
       refs[it.destino] = refs[it.destino] || {};
-      (refs[it.destino][it.material] = refs[it.destino][it.material] || []).push({ distId: d.id, idx: idx, emp: !!it.empacado });
+      (refs[it.destino][it.material] = refs[it.destino][it.material] || []).push({ distId: d.id, idx: idx, emp: !!it.empacado, ent: !!it.entregado });
       if(!matSet[it.material]) { matSet[it.material] = true; materiales.push(it.material); }
       if(!porDistrito[it.destino]) { porDistrito[it.destino] = {}; ordenDistritos.push(it.destino); }
       porDistrito[it.destino][it.material] = (porDistrito[it.destino][it.material]||0) + it.cantidad;
@@ -7676,10 +7693,10 @@ function renderDistPivot() {
       (faltan.length ? ' <details style="display:inline"><summary style="cursor:pointer;color:var(--amber)">Ver los ' + faltan.length + ' que faltan</summary><div style="margin-top:6px;line-height:1.7">' +
         faltan.map(function(d){ return '<span class="b bgr" style="margin:0 4px 4px 0;display:inline-block">' + d + '</span>'; }).join('') + '</div></details>' : ' 🎉 No falta ninguno.');
   }
-  head.innerHTML = '<th>Distrito</th>' + data.materiales.map(function(m){ return '<th>'+m+'</th>'; }).join('') + '<th>Total</th>';
+  head.innerHTML = '<th>Distrito</th>' + data.materiales.map(function(m){ return '<th>'+m+'</th>'; }).join('') + '<th>Total</th><th>Entrega</th>';
   // Control de empaque: cada casilla (distrito + material) se puede marcar como empacada; se guarda en Firebase
   window._empKeys = [];
-  var filasEmp = 0, filasTot = 0;
+  var filasEmp = 0, filasTot = 0, filasEnt = 0;
   body.innerHTML = data.distritos.map(function(dist, di) {
     var fila = data.porDistrito[dist];
     var total = 0, hay = 0, hechas = 0;
@@ -7703,29 +7720,30 @@ function renderDistPivot() {
     return '<tr style="' + (completa ? 'background:rgba(46,204,113,.14)' : '') + '"><td style="font-weight:700;white-space:nowrap;' + (completa ? 'background:linear-gradient(rgba(46,204,113,.20),rgba(46,204,113,.20)),linear-gradient(var(--vidrio-modal,rgba(13,30,48,.86)),var(--vidrio-modal,rgba(13,30,48,.86))),var(--sticky-base,#0b1929)' : '') + '">' +
       '<span onclick="toggleEmpaqueFila(' + di + ')" title="Marcar / desmarcar todo el distrito" style="cursor:pointer;font-size:16px;margin-right:8px;user-select:none;color:' + (completa ? '#1e8449' : 'var(--t2)') + '">' + (completa ? '☑' : '☐') + '</span>' +
       dBadge(dist) + (completa ? ' <span class="emp-txt" style="font-size:11px;color:#1e8449">empacado</span>' : (hechas ? ' <span style="font-size:11px;color:var(--amber)">' + hechas + '/' + hay + '</span>' : '')) + '</td>' + celdas +
-      '<td style="text-align:center;font-weight:700;color:var(--gold)">' + total + '</td></tr>';
+      '<td style="text-align:center;font-weight:700;color:var(--gold)">' + total + '</td>' +
+      (function(){ var e = _entEstado(data, dist); if(e.t && e.n === e.t) filasEnt++; return _entCelda(e, di); })() + '</tr>';
   }).join('') + (function() {
     var gran = 0;
     var celdasT = data.materiales.map(function(m) {
       var t = 0; data.distritos.forEach(function(d){ t += data.porDistrito[d][m] || 0; }); gran += t;
       return '<td style="text-align:center;font-weight:700">' + t + '</td>';
     }).join('');
-    return '<tr style="background:var(--navy3)"><td style="font-weight:700">TOTAL</td>' + celdasT + '<td style="text-align:center;font-weight:700;color:var(--gold)">' + gran + '</td></tr>';
+    return '<tr style="background:var(--navy3)"><td style="font-weight:700">TOTAL</td>' + celdasT + '<td style="text-align:center;font-weight:700;color:var(--gold)">' + gran + '</td><td></td></tr>';
   })();
   window._empDatos = data;
   var infoEmp = document.getElementById('distEmpaqueInfo');
   if(infoEmp) infoEmp.innerHTML = '📦 <strong>Empaque:</strong> ' + filasEmp + ' de ' + filasTot + ' distritos completos' +
-    (filasEmp === filasTot && filasTot ? ' 🎉' : '') + ' <span style="color:var(--t3)">· toca una casilla para marcarla; se guarda solo</span>';
+    (filasEmp === filasTot && filasTot ? ' 🎉' : '') + ' <span style="color:var(--t3)">· toca una casilla para marcarla; se guarda solo</span>' +
+    '<br>📬 <strong>Entregado al pastor:</strong> ' + filasEnt + ' de ' + filasTot + ' distritos' + (filasEnt === filasTot && filasTot ? ' 🎉' : '') +
+    ' <span style="color:var(--t3)">· toca la última columna cuando ya se le entregó</span>';
 }
 
 // Marca o desmarca como empacadas las líneas de una o varias casillas (distrito + material)
-async function _guardarEmpaque(pares, marcar) {
-  var data = window._empDatos;
-  if(!data || !window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return; }
+// Marca o desmarca un campo ('empacado' o 'entregado') en las líneas indicadas [{distId, idx}]
+async function _marcarLineas(refs, campo, marcar) {
+  if(!window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return false; }
   var porDoc = {};
-  pares.forEach(function(p) {
-    ((data.refs[p.dest] || {})[p.mat] || []).forEach(function(rf) { (porDoc[rf.distId] = porDoc[rf.distId] || []).push(rf.idx); });
-  });
+  refs.forEach(function(rf) { (porDoc[rf.distId] = porDoc[rf.distId] || []).push(rf.idx); });
   var quien = STATE.user ? STATE.user.nombre : 'Admin';
   try {
     await Promise.all(Object.keys(porDoc).map(function(distId) {
@@ -7734,16 +7752,47 @@ async function _guardarEmpaque(pares, marcar) {
       var detalle = (d.detalle || []).map(function(it, i) {
         if(porDoc[distId].indexOf(i) === -1) return it;
         var nuevo = Object.assign({}, it);
-        if(marcar) { nuevo.empacado = true; nuevo.empacadoPor = quien; nuevo.empacadoFecha = fechaLocalISO(new Date()); }
-        else { delete nuevo.empacado; delete nuevo.empacadoPor; delete nuevo.empacadoFecha; }
+        if(marcar) { nuevo[campo] = true; nuevo[campo + 'Por'] = quien; nuevo[campo + 'Fecha'] = fechaLocalISO(new Date()); }
+        else { delete nuevo[campo]; delete nuevo[campo + 'Por']; delete nuevo[campo + 'Fecha']; }
         return nuevo;
       });
       return window._fbOps.updateDoc(window._fbOps.doc(window._db, 'distribuciones', distId), { detalle: detalle });
     }));
+    return true;
   } catch(e) {
-    toast(e && e.code === 'permission-denied' ? 'Tu usuario no puede marcar el empaque' : 'Error guardando la marca: ' + (e.message || e), 'err');
+    toast(e && e.code === 'permission-denied' ? 'Tu usuario no puede hacer esta marca' : 'Error guardando la marca: ' + (e.message || e), 'err');
     console.error(e);
+    return false;
   }
+}
+// Marca o desmarca como empacadas las líneas de una o varias casillas (distrito + material)
+async function _guardarEmpaque(pares, marcar) {
+  var data = window._empDatos;
+  if(!data) { toast('Sin conexión a Firebase', 'err'); return; }
+  var refs = [];
+  pares.forEach(function(p) { ((data.refs[p.dest] || {})[p.mat] || []).forEach(function(rf) { refs.push(rf); }); });
+  await _marcarLineas(refs, 'empacado', marcar);
+}
+// Entrega al pastor: estado de todas las líneas de un distrito en la tabla resumen
+function _entEstado(data, dest) {
+  var n = 0, t = 0;
+  data.materiales.forEach(function(m) { ((data.refs[dest] || {})[m] || []).forEach(function(x) { t++; if(x.ent) n++; }); });
+  return { n: n, t: t };
+}
+function _entCelda(e, di) {
+  var todo = e.t && e.n === e.t, parte = e.n > 0 && !todo;
+  var bg = todo ? 'background:rgba(46,204,113,.28);' : (parte ? 'background:rgba(245,166,35,.22);' : '');
+  var txt = todo ? 'Entregado' : (parte ? e.n + '/' + e.t : 'Entregado');
+  return '<td onclick="toggleEntregaFila(' + di + ')" title="' + (todo ? 'Entregado al pastor — clic para quitar la marca' : 'Clic cuando el material ya se le entregó al pastor') + '" style="text-align:center;cursor:pointer;user-select:none;white-space:nowrap;' + bg + '">' +
+    '<span style="font-size:15px;color:' + (todo ? '#1e8449' : (parte ? 'var(--amber)' : 'var(--t2)')) + '">' + (todo ? '☑' : (parte ? '◪' : '☐')) + '</span>' +
+    '<span class="emp-txt" style="font-size:11px;margin-left:5px;color:' + (todo ? '#1e8449' : 'var(--t2)') + '">' + txt + '</span></td>';
+}
+function toggleEntregaFila(di) {
+  var data = window._empDatos; if(!data) return;
+  var dest = data.distritos[di]; if(!dest) return;
+  var refs = []; data.materiales.forEach(function(m) { ((data.refs[dest] || {})[m] || []).forEach(function(x) { refs.push(x); }); });
+  if(!refs.length) return;
+  _marcarLineas(refs, 'entregado', !refs.every(function(x){ return x.ent; }));
 }
 function toggleEmpaque(k) {
   var p = (window._empKeys || [])[k]; if(!p || !window._empDatos) return;
@@ -7762,14 +7811,15 @@ function toggleEmpaqueFila(di) {
 function exportarExcelDistPivot() {
   var data = buildDistPivotData();
   if(!data.distritos.length){ toast('Sin datos para exportar','warn'); return; }
-  var csv = 'Distrito,' + data.materiales.map(function(m){ return '"'+m+'"'; }).join(',') + ',Total,Empaque\n';
+  var csv = 'Distrito,' + data.materiales.map(function(m){ return '"'+m+'"'; }).join(',') + ',Total,Empaque,Entrega\n';
   data.distritos.forEach(function(dist) {
     var fila = data.porDistrito[dist];
     var total = 0;
     var celdas = data.materiales.map(function(m){ var v = fila[m]||0; total += v; return v||''; }).join(',');
     var lineas = []; data.materiales.forEach(function(m){ ((data.refs[dist]||{})[m]||[]).forEach(function(x){ lineas.push(x.emp); }); });
     var estadoEmp = !lineas.length ? '' : (lineas.every(Boolean) ? 'Empacado' : (lineas.some(Boolean) ? 'Parcial' : 'Pendiente'));
-    csv += '"'+dist+'",' + celdas + ',' + total + ',' + estadoEmp + '\n';
+    var ee = _entEstado(data, dist);
+    csv += '"'+dist+'",' + celdas + ',' + total + ',' + estadoEmp + ',' + (!ee.t ? '' : (ee.n === ee.t ? 'Entregado' : (ee.n ? 'Parcial' : 'Pendiente'))) + '\n';
   });
   var blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
   var link = document.createElement('a');
