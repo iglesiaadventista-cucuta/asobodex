@@ -515,7 +515,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261215c"></script>
+<script src="ayuda_contenido_sistema.js?v=20261215d"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -4010,7 +4010,7 @@ function updBadges() {
   const n=STATE.requests.filter(r=>r.estado==='pendiente').length;
   const b=document.getElementById('reqBadge');
   b.textContent=n; b.style.display=n>0?'':'none';
-  const nd=STATE.distribuciones.filter(d=>!d.revisado).length;
+  const nd=STATE.distribuciones.filter(d=>!d.revisado && (d.detalle||[]).length).length;
   const bd=document.getElementById('distBadge');
   if(bd){ bd.textContent=nd; bd.style.display=nd>0?'':'none'; }
   const nb=pedidosBibliaPendientes().length;
@@ -7491,7 +7491,7 @@ function renderDistribuciones() {
   if(!cont) return;
   popDistDestino();
   renderInformeDist();
-  var dists = STATE.distribuciones || [];
+  var dists = (STATE.distribuciones || []).filter(function(d){ return (d.detalle || []).length; });
   if(!dists.length) { cont.innerHTML = '<div class="empty">Sin distribuciones registradas</div>'; return; }
   var abiertos = _ddAbiertos(cont);
   cont.innerHTML = dists.slice(0,10).map(function(d) {
@@ -7515,7 +7515,8 @@ function renderDistribuciones() {
     var estadoD = entD === orden.length ? ' · <span style="color:#1e8449;font-weight:600">✅ entregado</span>' : (entD ? ' · <span style="color:var(--amber);font-weight:600">📬 ' + entD + '/' + orden.length + ' entregados</span>' : ' · <span style="color:var(--amber)">⏳ por entregar</span>');
     return '<details class="dd" data-k="' + escLib(clave) + '"' + (abiertos[clave] ? ' open' : '') + '><summary>' +
       '<div class="tit">' + titulo + '<span class="meta">' + n + ' material' + (n===1?'':'es') + ' · ' + und.toLocaleString('es-CO') + ' und · ' + escLib(d.responsable||'') + estadoD + '</span></div>' +
-      '<div class="der">' + fmtD(d.fecha) + '</div></summary><table class="mini"><tbody>' + filas + '</tbody></table></details>';
+      '<div class="der">' + fmtD(d.fecha) + '</div></summary><table class="mini"><tbody>' + filas + '</tbody></table>' +
+      '<div style="padding:10px 2px 4px"><button class="btn bsm bred" style="width:100%" onclick="eliminarDistribucionCompleta(\'' + idD + '\')">🗑 Eliminar toda esta distribución</button></div></details>';
   }).join('');
   renderDistTabla();
   renderDistPivot();
@@ -7954,6 +7955,48 @@ async function eliminarDesdeEdicion() {
   if(!_eeRef) return;
   var ref = _eeRef; closeM('mEditarEntrega');
   await eliminarDistribucionItem(ref.distId, ref.idx);
+}
+
+// Elimina una distribución completa (todas sus líneas) y devuelve al inventario todo lo que se había descontado.
+// El registro queda en la base vacío y marcado como eliminado (con lo que tenía), para poder auditarlo.
+async function eliminarDistribucionCompleta(distId) {
+  var d = (STATE.distribuciones || []).find(function(x){ return x.id === distId; });
+  var lineas = d ? (d.detalle || []) : []; if(!lineas.length) return;
+  if(lineas.some(function(x){ return x.entregado; })) { toast('Esta distribución tiene líneas ya marcadas como entregadas al pastor. Pídele a la administración que quite la marca primero', 'warn'); return; }
+  if(lineas.some(function(x){ return esBiblia(x.material); })) { toast('Esta distribución lleva Biblias: la elimina el administrador (hay certificados descontados)', 'warn'); return; }
+  var und = lineas.reduce(function(t, x){ return t + (Number(x.cantidad) || 0); }, 0);
+  var dests = {}; lineas.forEach(function(x){ if(x.destino) dests[x.destino] = 1; });
+  if(!confirm('¿Eliminar TODA esta distribución?\n\n' + lineas.length + ' línea' + (lineas.length === 1 ? '' : 's') + ' · ' + und.toLocaleString('es-CO') + ' und · ' + Object.keys(dests).join(', ') + '\n\nTodo el material vuelve al inventario. Si con esta distribución anotaste costo de envío, ese gasto no se borra solo: avisa al administrador.')) return;
+  if(!window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return; }
+  var quien = STATE.user ? STATE.user.nombre : 'Usuario', st = window._serverTimestamp;
+  try {
+    // 1) Primero se vacía el registro (así no se puede devolver el stock dos veces si algo falla después)
+    await window._fbOps.updateDoc(window._fbOps.doc(window._db, 'distribuciones', distId), {
+      detalle: [], totalItems: 0,
+      eliminada: { por: quien, fecha: fechaLocalISO(new Date()), detalle: lineas.map(function(x){ return { material: x.material, cantidad: Number(x.cantidad) || 0, destino: x.destino || '' }; }) }
+    });
+    // 2) Se devuelve el stock, un ajuste por material, y se deja un movimiento por línea
+    var porMat = {}, faltan = [];
+    lineas.forEach(function(x){ porMat[x.material] = (porMat[x.material] || 0) + (Number(x.cantidad) || 0); });
+    for(var m in porMat) {
+      var item = STATE.items.find(function(i){ return i.nombre === m; });
+      if(!item) { faltan.push(m + ' (' + porMat[m] + ')'); continue; }
+      await window._fbOps.updateDoc(window._fbOps.doc(window._db, 'materiales', item.id), { cantidad: sumarStock(porMat[m], item.cantidad + porMat[m]) });
+    }
+    for(var i = 0; i < lineas.length; i++) {
+      var x = lineas[i], inv = STATE.items.find(function(it){ return it.nombre === x.material; });
+      if(!inv) continue;
+      await window._fbOps.addDoc(window._fbOps.collection(window._db, 'movimientos'), {
+        tipo: 'ingreso', material: inv.nombre, cantidad: Number(x.cantidad) || 0, departamento: inv.departamento, responsable: quien, distrito: x.destino || '',
+        nota: 'Corrección: se eliminó una distribución hacia ' + (x.destino || '') + ' y se devolvió el stock', fecha: st()
+      });
+    }
+    if(faltan.length) toast('⚠️ Distribución eliminada, pero estos materiales ya no están en el inventario y no se pudo devolver el stock: ' + faltan.join(', '), 'warn');
+    else toast('✓ Distribución eliminada y stock devuelto al inventario');
+  } catch(e) {
+    toast(e && e.code === 'permission-denied' ? 'Tu usuario no puede eliminar esta distribución' : 'Error: ' + (e.message || e) + ' — revisa el inventario y avisa al administrador', 'err');
+    console.error(e);
+  }
 }
 
 // Elimina un material de una distribución (ej. registro de prueba) y devuelve la cantidad al inventario
