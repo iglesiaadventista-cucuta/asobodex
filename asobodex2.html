@@ -515,7 +515,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261215e"></script>
+<script src="ayuda_contenido_sistema.js?v=20261215f"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1589,8 +1589,8 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
           </div></div>
         </div>
         <div>
-          <div class="panel"><div class="ph"><span class="pt">Distribuciones recientes</span></div>
-            <div id="distHistorial" class="pb" style="padding:6px 16px">
+          <div class="panel"><div class="ph"><span class="pt">Distribuciones recientes <span id="distHistCount" style="font-weight:400;color:var(--t2)"></span></span></div>
+            <div id="distHistorial" class="pb" style="padding:6px 16px;max-height:75vh;overflow-y:auto">
               <div class="empty">Sin distribuciones registradas</div>
             </div>
           </div>
@@ -7492,9 +7492,10 @@ function renderDistribuciones() {
   popDistDestino();
   renderInformeDist();
   var dists = (STATE.distribuciones || []).filter(function(d){ return (d.detalle || []).length; });
+  var cnt = document.getElementById('distHistCount'); if(cnt) cnt.textContent = dists.length ? '(' + dists.length + ')' : '';
   if(!dists.length) { cont.innerHTML = '<div class="empty">Sin distribuciones registradas</div>'; return; }
   var abiertos = _ddAbiertos(cont);
-  cont.innerHTML = dists.slice(0,10).map(function(d) {
+  cont.innerHTML = dists.map(function(d) {
     var grupos = {}, orden = [], und = 0, n = 0;
     (d.detalle||[]).forEach(function(it) {
       var k = it.destino || 'Sin distrito';
