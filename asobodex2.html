@@ -515,7 +515,7 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <script src="fondo_mapa.js?v=20261120h"></script>
 <script>document.addEventListener('DOMContentLoaded', function(){ if(window.FondoMapa) FondoMapa.iniciar(); });</script>
 <script src="ayuda_bot.js?v=20261120c"></script>
-<script src="ayuda_contenido_sistema.js?v=20261215b"></script>
+<script src="ayuda_contenido_sistema.js?v=20261215c"></script>
 <!-- async: solo se usa al generar imágenes; si ese sitio está caído NO debe frenar la carga del sistema -->
 <script async src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1679,6 +1679,19 @@ body.sin-fondo #app .topbar{border:none;border-right:1px solid var(--bd);border-
 <div id="toast"></div>
 
 <div id="dataLoading"><div class="dlspin"></div><div class="dltxt">Sincronizando inventario…</div></div>
+
+<div class="mo" id="mEditarEntrega"><div class="modal" style="max-width:420px">
+  <div class="mt">✏️ Corregir esta entrega</div>
+  <div id="eeInfo" style="font-size:13px;margin-bottom:14px;line-height:1.6"></div>
+  <div class="fg"><label>Cantidad</label><input type="number" class="fc" id="eeCantidad" min="1" step="1" inputmode="numeric"></div>
+  <div class="fg"><label>Distrito</label><select class="fc" id="eeDestino"></select></div>
+  <div id="eeStock" style="font-size:11px;color:var(--t2)"></div>
+  <div class="mf" style="flex-wrap:wrap">
+    <button class="btn bred" id="eeEliminar" onclick="eliminarDesdeEdicion()">🗑 Eliminar esta línea</button>
+    <button class="btn" onclick="closeM('mEditarEntrega')">Cancelar</button>
+    <button class="btn bpri" id="eeGuardar" onclick="guardarEdicionEntrega()">Guardar cambios</button>
+  </div>
+</div></div>
 
 <div class="mo" id="mCobrosDistrito"><div class="modal" style="max-width:640px">
   <div class="mt">📧 Cobros pendientes por distrito</div>
@@ -7488,10 +7501,14 @@ function renderDistribuciones() {
       if(!grupos[k]) { grupos[k] = []; orden.push(k); }
       grupos[k].push(it); und += Number(it.cantidad)||0; n++;
     });
+    var idD = escLib(d.id);
     var titulo = orden.length === 1 ? dBadge(escLib(orden[0])) : '<strong style="font-size:13px">' + orden.length + ' distritos</strong>';
     var filas = orden.map(function(k) {
-      return (orden.length > 1 ? '<tr class="grp"><td colspan="2">' + escLib(k) + '</td></tr>' : '') +
-        grupos[k].map(function(it){ return '<tr><td>' + escLib(it.material) + '</td><td class="n">' + (Number(it.cantidad)||0).toLocaleString('es-CO') + '</td></tr>'; }).join('');
+      return (orden.length > 1 ? '<tr class="grp"><td colspan="3">' + escLib(k) + '</td></tr>' : '') +
+        grupos[k].map(function(it){
+          var editar = it.entregado ? '<span title="Ya entregado al pastor" style="color:#1e8449">✓</span>' : '<button class="btn bic bsm" onclick="abrirEditarEntrega(\'' + idD + '\',' + d.detalle.indexOf(it) + ')" title="Corregir o eliminar esta línea">✏️</button>';
+          return '<tr><td>' + escLib(it.material) + (it.corregido ? ' <span class="meta">(corregido)</span>' : '') + '</td><td class="n">' + (Number(it.cantidad)||0).toLocaleString('es-CO') + '</td><td style="width:1%;text-align:right">' + editar + '</td></tr>';
+        }).join('');
     }).join('');
     var clave = 'd-' + d.id;
     var entD = orden.filter(function(k){ return grupos[k].every(function(it){ return it.entregado; }); }).length;
@@ -7875,6 +7892,68 @@ async function marcarDistribucionRevisada(distId) {
     toast('Error: '+e.message,'err');
     console.error(e);
   }
+}
+
+// ── Corregir una sola línea de una distribución (cantidad o distrito) ──
+var _eeRef = null;
+function abrirEditarEntrega(distId, idx) {
+  var d = (STATE.distribuciones || []).find(function(x){ return x.id === distId; });
+  var it = d && (d.detalle || [])[idx]; if(!it) return;
+  if(it.entregado) { toast('Esta entrega ya está marcada como entregada al pastor. Pídele a la administración que quite la marca para poder corregirla', 'warn'); return; }
+  if(esBiblia(it.material)) { toast('Las Biblias las corrige el administrador (llevan descuento de certificados)', 'warn'); return; }
+  _eeRef = { distId: distId, idx: idx };
+  var inv = STATE.items.find(function(i){ return i.nombre === it.material; });
+  document.getElementById('eeInfo').innerHTML = '<strong>' + escLib(it.material) + '</strong><br><span style="color:var(--t2)">Ahora: ' + (Number(it.cantidad)||0).toLocaleString('es-CO') + ' und → ' + escLib(it.destino || 'sin distrito') + '</span>';
+  document.getElementById('eeCantidad').value = Number(it.cantidad) || '';
+  var lista = DISTRITOS.slice(); if(it.destino && lista.indexOf(it.destino) === -1) lista.unshift(it.destino);
+  var sel = document.getElementById('eeDestino');
+  sel.innerHTML = lista.map(function(x){ return '<option value="' + escLib(x) + '">' + escLib(x) + '</option>'; }).join('');
+  sel.value = it.destino || lista[0];
+  document.getElementById('eeStock').textContent = inv ? 'En bodega quedan ' + (Number(inv.cantidad)||0).toLocaleString('es-CO') + ' und. Si cambias la cantidad, el inventario se ajusta solo.' : 'Este material ya no está en el inventario: solo podrás cambiar el distrito.';
+  document.getElementById('eeGuardar').disabled = false;
+  openM('mEditarEntrega');
+}
+async function guardarEdicionEntrega() {
+  if(!_eeRef) return;
+  var d = (STATE.distribuciones || []).find(function(x){ return x.id === _eeRef.distId; });
+  var it = d && (d.detalle || [])[_eeRef.idx]; if(!it) { closeM('mEditarEntrega'); return; }
+  var nueva = parseInt(document.getElementById('eeCantidad').value, 10), dest = document.getElementById('eeDestino').value;
+  if(!(nueva > 0)) { toast('Escribe una cantidad mayor a cero (si es un error total, usa Eliminar esta línea)', 'warn'); return; }
+  if(!dest) { toast('Escoge el distrito', 'warn'); return; }
+  var vieja = Number(it.cantidad) || 0, diff = nueva - vieja, cambioDest = dest !== it.destino;
+  if(!diff && !cambioDest) { closeM('mEditarEntrega'); toast('No cambiaste nada'); return; }
+  if(!window._db || !window._fbOps) { toast('Sin conexión a Firebase', 'err'); return; }
+  var item = STATE.items.find(function(i){ return i.nombre === it.material; });
+  if(diff && !item) { toast('"' + it.material + '" ya no existe en el inventario: solo se puede cambiar el distrito', 'err'); return; }
+  if(diff > 0 && diff > (Number(item.cantidad) || 0)) { toast('⚠️ Stock insuficiente: para subir la cantidad solo quedan ' + item.cantidad + ' en bodega', 'err'); return; }
+  var btn = document.getElementById('eeGuardar'); btn.disabled = true;
+  try {
+    var st = window._serverTimestamp, quien = STATE.user ? STATE.user.nombre : 'Usuario', oldDest = it.destino || '';
+    if(diff) await window._fbOps.updateDoc(window._fbOps.doc(window._db, 'materiales', item.id), { cantidad: sumarStock(-diff, item.cantidad - diff) });
+    var mov = function(tipo, cant, distrito, nota) {
+      return window._fbOps.addDoc(window._fbOps.collection(window._db, 'movimientos'), { tipo: tipo, material: it.material, cantidad: cant, departamento: tipo === 'ingreso' && item ? item.departamento : distrito, responsable: quien, distrito: distrito, nota: nota, fecha: st() });
+    };
+    if(cambioDest) {
+      // el distrito anterior deja de contar esa entrega y el nuevo la recibe completa
+      await mov('ingreso', vieja, oldDest, 'Corrección: se movió una entrega de ' + oldDest + ' a ' + dest);
+      await mov('distribucion', nueva, dest, 'Corrección: entrega movida desde ' + oldDest + ' a ' + dest);
+    } else if(diff > 0) await mov('distribucion', diff, dest, 'Corrección: se aumentó la entrega a ' + dest + ' (de ' + vieja + ' a ' + nueva + ')');
+    else await mov('ingreso', -diff, dest, 'Corrección: se redujo la entrega a ' + dest + ' (de ' + vieja + ' a ' + nueva + ') y se devolvió stock');
+    var nuevo = Object.assign({}, it, { cantidad: nueva, destino: dest, corregido: 'Antes: ' + vieja + ' und → ' + oldDest, corregidoPor: quien, corregidoFecha: fechaLocalISO(new Date()) });
+    if(diff) { delete nuevo.empacado; delete nuevo.empacadoPor; delete nuevo.empacadoFecha; }   // cambió la cantidad: hay que volver a empacarla
+    var detalle = d.detalle.slice(); detalle[_eeRef.idx] = nuevo;
+    await window._fbOps.updateDoc(window._fbOps.doc(window._db, 'distribuciones', d.id), { detalle: detalle });
+    closeM('mEditarEntrega');
+    toast('✓ Entrega corregida' + (diff ? ' y inventario ajustado' : ''));
+  } catch(e) {
+    toast(e && e.code === 'permission-denied' ? 'Tu usuario no puede corregir esta entrega' : 'Error: ' + (e.message || e), 'err');
+    console.error(e);
+  } finally { btn.disabled = false; }
+}
+async function eliminarDesdeEdicion() {
+  if(!_eeRef) return;
+  var ref = _eeRef; closeM('mEditarEntrega');
+  await eliminarDistribucionItem(ref.distId, ref.idx);
 }
 
 // Elimina un material de una distribución (ej. registro de prueba) y devuelve la cantidad al inventario
