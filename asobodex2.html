@@ -1783,6 +1783,13 @@ const ROLES = {
   'QPEk0CWu10ZEnAW1TVicSm0jbju1': { nombre:'Auditor',           role:'auditor' }
 };
 
+// Administradores principales ("master"): ven todo (Solicitudes, Libros, Distribuciones,
+// Pastores), descargan el respaldo y sincronizan los roles. Para agregar otro: crear el
+// usuario en Firebase Authentication, ponerlo en ROLES con role:'admin' y añadir su UID
+// aquí Y en firestore.rules (función esMaster, colección usuarios).
+const MASTER_UIDS = ['7k3swOaRgLTcO5faxjp5dx4iPkR2'];
+function esMasterUid(uid) { return !!uid && MASTER_UIDS.indexOf(uid) !== -1; }
+
 // ── PERMISOS granulares (no comparar strings de rol sueltos por el código) ──
 // "master" cubre tanto al admin por rol como al UID exacto de administrador —
 // hoy son la misma persona, pero se dejan separados por si algún día no lo son.
@@ -1797,7 +1804,7 @@ const PERMISOS = {
 };
 function permisosDe(u) {
   if(!u) return PERMISOS.reader;
-  if(u.uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2') return PERMISOS.master;
+  if(esMasterUid(u.uid)) return PERMISOS.master;
   return PERMISOS[u.role] || PERMISOS.reader;
 }
 
@@ -2095,7 +2102,7 @@ async function doLogin() {
     loginOk({ uid, email, ...userData });
     // Solo el admin maestro puede escribir la colección 'usuarios' (ver reglas de
     // Firestore) — se aprovecha su login para mantener el espejo de roles al día.
-    if(uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2') { sincronizarRolesFirestore(); }
+    if(esMasterUid(uid)) { sincronizarRolesFirestore(); }
     var btnL = document.querySelector('.lbtn');
     if(btnL){ btnL.textContent = 'Ingresar al sistema'; btnL.disabled = false; }
   } catch(err) {
@@ -2205,7 +2212,7 @@ function loginOk(u) {
   const isTesorero = u.role==='tesorero';
   const isSecretaria = u.role==='secretaria';
   const isAuxiliar = u.role==='auxiliar';
-  const isMasterAdmin = u.uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2';
+  const isMasterAdmin = esMasterUid(u.uid);
   var dl = document.getElementById('dataLoading');
   if(dl){
     dl.classList.add('show');
@@ -2549,7 +2556,7 @@ function deslizarTabs(direccion) {
 
 function showView(v) {
   var masterOnlyViews = ['solicitudes','libros','verdistribucion','pastores'];
-  var isMasterAdmin = STATE.user && STATE.user.uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2';
+  var isMasterAdmin = !!(STATE.user && esMasterUid(STATE.user.uid));
   if(masterOnlyViews.indexOf(v) !== -1 && !isMasterAdmin) { return; }
   var adminBlockedViews = ['solicitar','distribucion'];
   if(adminBlockedViews.indexOf(v) !== -1 && isMasterAdmin) { return; }
@@ -5474,7 +5481,7 @@ function docIdDistrito(distrito) {
   return base || ('distrito_'+Date.now());
 }
 function esMasterAdmin_() {
-  return !!(STATE.user && STATE.user.uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2');
+  return !!(STATE.user && esMasterUid(STATE.user.uid));
 }
 
 function renderPastores() {
@@ -9591,7 +9598,7 @@ function popGeDistrito() {
 }
 
 async function agregarGastoEnvioHistorico() {
-  var esMaster = STATE.user && STATE.user.uid === '7k3swOaRgLTcO5faxjp5dx4iPkR2';
+  var esMaster = !!(STATE.user && esMasterUid(STATE.user.uid));
   if(!esMaster) { toast('No tienes permiso para esto','err'); return; }
   var distrito = document.getElementById('geDistrito').value;
   var fechaStr = document.getElementById('geFecha').value;
@@ -9948,7 +9955,7 @@ function pintarUltimoRespaldo() {
   el.textContent = u ? 'Último descargado en este equipo: ' + new Date(u).toLocaleString('es-CO') : 'En este equipo todavía no se ha descargado ninguno.';
 }
 async function descargarRespaldo() {
-  if(!STATE.user || STATE.user.uid !== '7k3swOaRgLTcO5faxjp5dx4iPkR2') { toast('No tienes permiso para esto','err'); return; }
+  if(!STATE.user || !esMasterUid(STATE.user.uid)) { toast('No tienes permiso para esto','err'); return; }
   if(!window._db || !window._fbOps || !window._fbOps.getDocs) { toast('Sin conexión con la base de datos','err'); return; }
   var btn = document.getElementById('btnRespaldo'); btn.disabled = true;
   var datos = {}, fallaron = [], total = 0;
