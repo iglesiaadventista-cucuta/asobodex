@@ -1780,14 +1780,15 @@ const ROLES = {
   'Ljm4oG7l4iXx7hTtrfOyqNJgT3K3': { nombre:'Fanny Martínez', role:'reader' },
   'WugcxNhI0Bf2G50C5rbcw9rx3773': { nombre:'Tesorero',       role:'tesorero' },
   'S5UwkV33dZMZiipGtbgHe8Va7PB2': { nombre:'Auxiliar Contable', role:'auxiliar' },
-  'QPEk0CWu10ZEnAW1TVicSm0jbju1': { nombre:'Auditor',           role:'auditor' }
+  'QPEk0CWu10ZEnAW1TVicSm0jbju1': { nombre:'Auditor',           role:'auditor' },
+  'jCDmhxyG2Tg6rdu9B0NrHouqWNw1': { nombre:'Administrador',     role:'admin' }
 };
 
 // Administradores principales ("master"): ven todo (Solicitudes, Libros, Distribuciones,
 // Pastores), descargan el respaldo y sincronizan los roles. Para agregar otro: crear el
 // usuario en Firebase Authentication, ponerlo en ROLES con role:'admin' y añadir su UID
 // aquí Y en firestore.rules (función esMaster, colección usuarios).
-const MASTER_UIDS = ['7k3swOaRgLTcO5faxjp5dx4iPkR2'];
+const MASTER_UIDS = ['7k3swOaRgLTcO5faxjp5dx4iPkR2', 'jCDmhxyG2Tg6rdu9B0NrHouqWNw1'];
 function esMasterUid(uid) { return !!uid && MASTER_UIDS.indexOf(uid) !== -1; }
 
 // ── PERMISOS granulares (no comparar strings de rol sueltos por el código) ──
